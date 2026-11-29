@@ -6,8 +6,8 @@ import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.Looper;
 import com.infinipaint.demo.NativeBridge;
+import com.infinipaint.demo.BuildConfig;
 import java.io.File;
-import java.util.HashMap;
 import java.util.UUID;
 
 /** Process-scoped owner. UI signals work; only the HandlerThread opens SQLite or streams samples. */
@@ -22,6 +22,23 @@ public final class EditorStore {
     private final File path;
     private final android.content.SharedPreferences catalogState;
     private final long resident;
+    private final File derived;
+    private final ViewportCoordinator viewport;
+    private PagedSession paged;
+    private long scene,contextGeneration,cameraSerial;
+    private int surfaceWidth,surfaceHeight;
+    private volatile int frameStatus;
+    private long requestedRevision=-1,requestedScene,requestedContext;
+    private double requestedX,requestedY,requestedZoom;
+    private int requestedWidth,requestedHeight;
+    // Dense composition is expensive until certified vector LOD is available.
+    // Coalesce the moving burst, cancel once, and issue the exact final camera
+    // after a quiet interval or finger-up. Sparse covered navigation is unchanged.
+    private boolean cameraDeferred;
+    private volatile long deferredCameraMoves,settledCameraRequests;
+    private final Runnable cameraTask=()->{if(cameraDeferred){++settledCameraRequests;requestViewport();}};
+    public long[] navigationCounters(){return new long[]{deferredCameraMoves,settledCameraRequests};}
+    public void navigationFinished(){if(cameraDeferred){++settledCameraRequests;requestViewport();}}
     // Main thread
     private Listener listener;
     private boolean busy, opening;
@@ -69,28 +86,61 @@ public final class EditorStore {
         resident=Math.min(384L<<20,mem.totalMem/16); // physical RAM, not swap
         HandlerThread thread=new HandlerThread("IP-document-store");
         thread.start();io=new Handler(thread.getLooper());
+        derived=new File(context.getNoBackupFilesDir(),"m04-paged-derived");
+        viewport=BuildConfig.IP_PAGED_STAGE_A?new ViewportCoordinator(r->{if(!io.post(r))throw new IllegalStateException("Storage worker stopped");},
+            ()->paged.review(),()->main.post(this::redrawCurrent),
+            error->main.post(()->{if(!opening){requestedRevision=-1;show("Viewport unavailable: "+error.getMessage());}}),NativeBridge::collectPaged,true):null;
     }
     public void attach(Listener l) {
         listener=l;
         if(active==null && !busy) open(false,false);
-        else if(active!=null) l.restore(x,y,zoom);
+        else if(active!=null) {l.restore(x,y,zoom);requestViewport();}
     }
     public void detach(Listener l) {if(listener==l) listener=null;}
     public void redrawCurrent() {if(listener!=null) listener.redraw();}
-    public boolean acceptsInput() {return !busy && active!=null;}
+    public boolean acceptsInput() {return acceptsResolution()&&(viewport==null||NativeBridge.pagedInputReady());}
+    public boolean acceptsResolution(){return !busy&&active!=null;}
+    // Called on the GL owner. The main looper alone assembles intents.
+    public void viewportSurface(long generation,int width,int height){
+        if(viewport==null)return;
+        main.post(()->{if(generation<contextGeneration)return;contextGeneration=generation;surfaceWidth=width;surfaceHeight=height;requestViewport();});
+    }
+    public void frameStarted(){if(viewport!=null)viewport.frameStarted();}
+    public void frameFinished(){if(viewport==null)return;int flags=NativeBridge.pagedFrameFlags(),status=flags&255;
+        if((flags&512)!=0)viewport.released();
+        if(status!=frameStatus){frameStatus=status;main.post(()->{
+            // Do not poll a failed GPU allocation/transaction forever; the
+            // next explicit navigation or edit may retry the exact intent.
+            if(frameStatus==4)requestedRevision=-1;
+            if(listener!=null)listener.changed();
+        });}
+    }
+    private void requestViewport(){
+        main.removeCallbacks(cameraTask);cameraDeferred=false;
+        if(viewport==null||opening||active==null||scene<=0||contextGeneration<=0||surfaceWidth<=0||surfaceHeight<=0)return;
+        long revision=durable;
+        if(requestedRevision==revision&&requestedScene==scene&&requestedContext==contextGeneration&&requestedX==x&&requestedY==y&&requestedZoom==zoom&&requestedWidth==surfaceWidth&&requestedHeight==surfaceHeight)return;
+        try{
+            if(!NativeBridge.deferDenseSuffix(revision,scene,contextGeneration,x,y,zoom,surfaceWidth,surfaceHeight))
+                viewport.request(new ViewportCoordinator.Intent(active,revision,scene,++cameraSerial,contextGeneration,x,y,zoom,surfaceWidth,surfaceHeight));
+            requestedRevision=revision;requestedScene=scene;requestedContext=contextGeneration;requestedX=x;requestedY=y;requestedZoom=zoom;requestedWidth=surfaceWidth;requestedHeight=surfaceHeight;
+        }catch(RuntimeException failure){requestedRevision=-1;show("Viewport request failed: "+failure.getMessage());}
+    }
+    private void cancelViewport(){main.removeCallbacks(cameraTask);cameraDeferred=false;if(viewport!=null){requestedRevision=-1;viewport.cancel();}}
     /** Keep navigation on the active document during edits, not during a switch. */
     public boolean acceptsNavigation() {return !opening && active!=null;}
     public String status() {
         long visible=NativeBridge.revision(),stored=durable;
         String label=message.equals("Saved") && visible!=stored?"Saving":message;
         return label+(active==null?"":" | "+active.toString().substring(0,8)+" "+stored+"/"+visible)
+                +(viewport==null?"":frameStatus==1?" | Paged current":frameStatus==2?" | Held frame":frameStatus==4?" | Frame failed":" | Loading geometry")
                 +(openFailure==null?"":" | Last open failed: "+openFailure);
     }
     private void show(String msg) {message=msg;if(listener!=null) listener.changed();}
     /** Nonblocking user barrier. One newest target subsumes older same-session
      * barriers; do not announce completion for a merely visible or queued edit. */
     public void flush() {
-        if(!acceptsInput()) {if(!busy && active==null) open(false,false);return;}
+        if(!acceptsResolution()) {if(!busy && active==null) open(false,false);return;}
         flushView();barrierDoc=active;barrierEdit=NativeBridge.revision();barrierView=sequence;
         show("Flushing revision "+barrierEdit);
         save();
@@ -105,7 +155,7 @@ public final class EditorStore {
         final long serial=++openSerial;
         openFailure=null;
         traceOpen(serial,"accepted "+action+" active="+active);
-        busy=true;opening=true;
+        busy=true;opening=true;cancelViewport();
         NativeBridge.suspend(true);
         flushView();
         show("Opening");
@@ -132,7 +182,9 @@ public final class EditorStore {
                 final boolean same=target.equals(current);
                 if(!same) {
                     phase="activate target="+target;traceOpen(serial,phase);
-                    durable=activate(db,target,resident,view);current=target;
+                    if(viewport!=null){if(paged==null)paged=new PagedSession(db,derived,resident);var activation=paged.activate(target,view);scene=activation.scene();durable=activation.revision();}
+                    else durable=activate(db,target,resident,view);
+                    current=target;
                 }
                 traceOpen(serial,"worker completed target="+target+" same="+same);
                 main.post(()->{
@@ -141,14 +193,14 @@ public final class EditorStore {
                     if(listener!=null) listener.restore(x,y,zoom);
                     NativeBridge.suspend(false);
                     traceOpen(serial,(same?"same document ":"activated ")+target);
-                    show(next && same?"Only one document":"Saved");
+                    show(next && same?"Only one document":"Saved");requestViewport();
                 });
-            } catch(RuntimeException e) {
+            } catch(RuntimeException|OutOfMemoryError e) {
                 final String failure=phase+": "+e.getClass().getSimpleName()+": "+e.getMessage();
                 android.util.Log.e(OPEN_TAG,"Open "+serial+" failed at "+phase,e);
                 main.post(()->{
                     busy=false;opening=false;NativeBridge.suspend(false);
-                    openFailure=failure;traceOpen(serial,"failed "+failure);show("Open failed");
+                    openFailure=failure;traceOpen(serial,"failed "+failure);show("Open failed");requestViewport();
                 });
             }
         });
@@ -183,6 +235,7 @@ public final class EditorStore {
     }
     private void drain() {
         if(current==null) return;
+        if(viewport!=null){durable=paged.drain();return;}
         long[] g;
         while((g=StorePort.delta(current.getMostSignificantBits(),current.getLeastSignificantBits()))!=null) {
             if(tokenBase!=g[0]) {tokenBase=g[0];token=UUID.randomUUID();}
@@ -191,37 +244,16 @@ public final class EditorStore {
         }
     }
     static void persist(DocumentDatabase db,UUID current,UUID token,long[] g) {
-        final int count=Math.toIntExact(g[4]);
-        db.commit(current,token,g[0],g[1],g[2],g[3],w->{
-                if(g[3]==0) {w.clear();return;}
-                HashMap<Long,long[]> inserts=new HashMap<>();
-                for(int i=0;i<count;i++) {
-                    long[] row=StorePort.row(i);
-                    if(row[3]==0) continue;
-                    w.removeIfPresent(row[0]);
-                    if(row[4]!=0) {
-                        row[3]=i; inserts.put(row[0],row);
-                    }
-                }
-                int written=0;
-                for(long[] first:inserts.values()) {
-                    if(inserts.containsKey(first[1])) continue;
-                    for(long[] r=first;r!=null;r=inserts.get(r[2])) {
-                        if(++written>inserts.size()) throw new IllegalStateException("Cyclic changed order");
-                        int index=Math.toIntExact(r[3]);
-                        w.insertAfter(r[0],r[1],StorePort.header(index),Math.toIntExact(r[4]),i->StorePort.data(index,i));
-                        w.restoreGeometryRevision(r[0],r[5]);
-                    }
-                }
-                if(written!=inserts.size()) throw new IllegalStateException("Incomplete order");
-        });
+        CanonicalSave.persist(db,current,token,g,CanonicalSave.RESIDENT);
     }
     public void command(int op,double[] path,double tolerance) {
         if(busy || active==null) return;
-        busy=true;NativeBridge.suspend(true);show("Editing");
+        busy=true;NativeBridge.suspend(true);cancelViewport();show("Editing");
         io.post(()->{
             long previous=NativeBridge.revision();
-            int result=NativeBridge.command(op,path,tolerance);
+            final int result;
+            try {result=viewport==null?NativeBridge.command(op,path,tolerance):paged.command(op,path,tolerance);}
+            catch(RuntimeException|OutOfMemoryError failure){main.post(()->{busy=false;NativeBridge.suspend(false);show("Edit failed: "+failure.getMessage());requestViewport();save();});return;}
             main.post(()->{
                 busy=false;NativeBridge.suspend(false);
                 String[] errors={"Edited","Edit conflict","Invalid edit","ID limit","Undo budget exceeded",
@@ -230,7 +262,7 @@ public final class EditorStore {
                 if(result==0 && NativeBridge.revision()!=previous) {
                     if(listener!=null) listener.redraw();
                     save();
-                }
+                } else requestViewport();
             });
         });
     }
@@ -245,7 +277,8 @@ public final class EditorStore {
         synchronized(this) {signal=false;}
         try {
             writeLatestView();drain();
-            if(current!=null && StorePort.needsIds()) {
+            if(current!=null&&viewport!=null)paged.refill();
+            if(current!=null && viewport==null && StorePort.needsIds()) {
                 long first=db.reserve(current,65536);
                 if(!StorePort.refill(first,first+65535)) throw new IllegalStateException("ID block not installed");
             }
@@ -253,13 +286,14 @@ public final class EditorStore {
             UUID saved=current;long confirmed=durable;
             main.post(()->{
                 if(busy || saved==null || !saved.equals(active)) return;
+                requestViewport();
                 if(saved.equals(barrierDoc)) {
                     if(confirmed<barrierEdit || viewDurable<barrierView) return;
                     barrierDoc=null;
                     show("Flushed revision "+barrierEdit);
                 } else show("Saved");
             });
-        } catch(RuntimeException e) {
+        } catch(RuntimeException|OutOfMemoryError e) {
             main.post(()->show("Save failed; retry Save: "+e.getMessage()));
             if(++failures<=3) {io.postDelayed(this::runSave,1000L<<failures);return;}
         }
@@ -270,6 +304,11 @@ public final class EditorStore {
     public void camera(double px,double py,double z) {
         if(!acceptsNavigation() || (x==px && y==py && zoom==z)) return;
         x=px;y=py;zoom=z;
+        if(viewport!=null&&(cameraDeferred||viewport.orderedWork()||NativeBridge.pagedDenseNavigation())){
+            if(!cameraDeferred){cameraDeferred=true;requestedRevision=-1;viewport.cancel();}
+            ++deferredCameraMoves;main.removeCallbacks(cameraTask);
+            if(!main.postDelayed(cameraTask,48))navigationFinished();
+        }else requestViewport();
         if(!navDirty) {navDirty=true;main.postDelayed(viewTask,750);}
     }
     private final Runnable viewTask=this::flushView;

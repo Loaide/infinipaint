@@ -1,3 +1,43 @@
+## Stage B Android test candidate verification
+
+`sh diagnostics/run_m04_span_sqlite_host.sh` adds 9001-candidate and 4200-selected eraser oracle cases; `sh diagnostics/run_m04_global_span_catalog.sh ordered 1000` adds reverse order; `sh diagnostics/run_m04_stage_a_host.sh editor-dense` adds actual save/undo suffix and 1000-camera coalescing; `... combined-upload` adds 6000-sample combined credit parity in both modes. `IP_STAGE_B_MODES=0 IP_STAGE_A_SANITIZE=1 CXX=clang++ sh diagnostics/run_m04_stage_a_host.sh combined-upload` focused native ASan/UBSan. See [report](../reports/M04_PACKAGE1_STAGE_B_ANDROID_CANDIDATE.md) and [device procedure](../docs/M04_STAGE_B_ANDROID_TEST.md).
+
+## M04 Stage B hardening verification
+
+`sh diagnostics/run_m04_stage_a_host.sh closure` runs both verified coverage modes with dense optional margin fallback, derived repair, sparse 1K/10K/100K, two 38,836-stroke regions at the actual byte boundary, true overflow refusal/recovery and 30K mixed paths. `... boundary` repeats only the full-byte boundary/overflow. `IP_STAGE_B_MODES=1 ... scale 1000000` and `... replacement 1000000` test actual populated SQLite sparse scale and derived replacement. `sh diagnostics/run_m04_span_sqlite_host.sh` includes 257 shuffled linked records, targeted point-read corruption and transaction-end native wire lease failure/supersession; `run_m04_span_jni.sh` and `run_m04_streaming_pixels.sh` check wire continuation and exact geometry. ASan/UBSan native library via `IP_STAGE_A_SANITIZE=1 CXX=clang++` or `IP_SPAN_SANITIZE=1 CXX=clang++`; no whole JVM leak or Android runtime claim. See [review](../reports/M04_PACKAGE1_STAGE_B_HARDENING_REVIEW.md).
+
+## M04 Stage B reiteration verification
+
+`sh diagnostics/run_m04_stage_a_host.sh all` repeats connected both-mode fixtures; `... mixed 10000` extends mixed corpus, `IP_STAGE_B_MODES=1 sh diagnostics/run_m04_stage_a_host.sh scale 1000000` measures cold/warm activation, `IP_STAGE_B_MODES=1 sh diagnostics/run_m04_stage_a_host.sh replacement 1000000` exercises stale derived generation after canonical-only commit and actual 64 MiB overlap quota recovery. `run_m04_viewport_exchange.sh` includes shared 16 MiB vector allocation admission/concurrency; `run_m04_verified_source.sh` includes exact short replay oracle. Native ASan/UBSan supported via `IP_STAGE_A_SANITIZE=1`; host only. If a legacy shell script has CRLF, normalize script text when invoking without modifying baseline. See `reports/M04_PACKAGE1_STAGE_B_REITERATION_REVIEW.md`.
+
+## M04 Package 1 Stage B connected host verification
+
+`sh diagnostics/run_m04_stage_a_host.sh` builds the real JNI, actual Java SQLite coordinator and real EGL/GLES2 test harness, runs the live/edit lifecycle in both coverage modes, and runs the background EditorStore fixture. `sh diagnostics/run_m04_stage_a_host.sh all` additionally runs both-mode prefetch/exact fallback, derived corruption repair, sparse 1k/10k/100k SQLite scale, 4100-group overlapping dense same-camera resident oracle, 16385-group refusal/recovery and 1k mixed 990-short/10-long (4097 samples) corpus. `IP_STAGE_B_MODES=1 sh diagnostics/run_m04_stage_a_host.sh scale 1000000` runs the populated sparse million fixture (takes substantial time/disk); use `IP_STAGE_B_MODES='1 0'` for both. `IP_STAGE_A_SANITIZE=1 CXX=clang++` instruments the native library (not JVM/SQLite/Mesa; JVM leak detection disabled). `sh diagnostics/run_m04_native_page_backing.sh` exercises failure/death/quota, derived replacement and sparse/dense million native index fixtures. See exact evidence and known limits in `reports/M04_PACKAGE1_STAGE_B_REVIEW.md`. These are host tests, not Android builds or frame-presentation measurements.
+
+## M04 Package 1 coverage and eraser review
+
+`sh diagnostics/run_m04_viewport_exchange.sh` checks containment against independent long-double comparisons plus thread races. `sh diagnostics/run_m04_streaming_pixels.sh` checks contained-camera exact pixels and rejects uncovered, stale, wrong-document and wrong-context frames without drawing. `sh diagnostics/run_m04_span_sqlite_host.sh` checks the real Java Writer/SQLite and paged eraser against independent whole-record replay; `IP_SPAN_SANITIZE=1` instruments the native library with Clang ASan/UBSan (not whole JVM leak checks). Host compatibility shim, not Android instrumentation. See `reports/M04_PACKAGE1_COVERAGE_ERASER_REVIEW.md`.
+
+## M04 Package 1 local canonical edit streaming — REVIEW ONLY / OPEN
+
+Host bounded complete viewport continuation and local canonical Writer-to-derived index publication pass exact references, rollback, randomized edits and overflow recovery; actual EditorStore editable model/GL publication remains resident and unconnected. Android build/instrumentation unrun. No install/merge.  Run `sh diagnostics/run_m04_span_sqlite_host.sh` for actual Java Writer against host SQLite via test-only JNI shim. [Scope, results and remaining gates](../reports/M04_PACKAGE1_EDIT_STREAMING_REVIEW.md).
+
+## M04 complete viewport continuation review
+
+`sh diagnostics/run_m04_span_jni.sh` adds multi-page exact packet, aggregate capacity, late faults and exclusive cursor tests; `IP_SPAN_SANITIZE=1 sh diagnostics/run_m04_span_jni.sh` uses Clang ASan/UBSan (JVM leak detection disabled). `sh diagnostics/run_m04_streaming_pixels.sh` exercises multi-page exact RGBA and late corruption. Android tests not run. [Review](../reports/M04_PACKAGE1_CONTINUATION_REVIEW.md).
+
+## M04 Package 1 streaming review
+
+`sh diagnostics/run_m04_span_jni.sh` builds the real host JNI port, strict Java17 fixture and runs with `-Xcheck:jni`. `sh diagnostics/run_m04_streaming_pixels.sh` generates the packet/canonical fixture and feeds it to the real Mesa GLES2 review consumer after retiring the resident oracle. `IP_PIXEL_MODE=max` or `fallback` selects an independent coverage-mode rerun (default both also checks cross-mode diagonal tolerance). `run_m04_global_span_catalog.sh` adds lossless high-entropy codec and source proof mutations; `run_m04_native_page_backing.sh` adds native two-group million capacity. Android `SpanReviewTest` remains unrun. See [review](../reports/M04_PACKAGE1_STREAMING_REVIEW.md).
+
+## M04 compact catalog capacity review
+
+`bash diagnostics/run_m04_global_span_catalog.sh 16` now includes 1M sequential and shuffled sparse fixtures, 1M two-group safe rejection and CRC-valid semantic faults. `bash diagnostics/run_m04_native_page_backing.sh` exercises real POSIX derived sidecar rollback/process death/corruption, quota and sparse 1M. See [results and limitations](../reports/M04_PACKAGE1_CAPACITY.md). Existing native/Java resident regression recipes remain; not Android acceptance.
+
+## M04 recovery host diagnostics (not Android acceptance)
+
+`run_m04_verified_source.sh 64` (SQLite fixture + exact descriptor oracle), `run_m04_durable_generation.sh 16` (SQLite rollback/page faults), `run_m04_global_span_catalog.sh 16` (global spans, ordered oracle, local edits, explicit failed million capacity), `run_m04_host_pixels.sh` (real Linux Mesa EGL/GLES2 driver, local declaration-only headers, resident path). Requires C++20, SQLite development library, JDK 21 headers, Mesa EGL/GL dispatch. [Scope and remaining gates](../reports/M04_PACKAGE1_RECOVERY.md).
+
 ## M04 span access and local compaction
 
 `bash diagnostics/run_m04_span_store.sh 48` checks real disk span-cache construction, direct seeks, spatial packet oracle, source identity, durable reopen, faults and scaling. `bash diagnostics/run_m04_spatial.sh stress` includes 42 seeded 1500-edit workloads plus compaction failure and scale tests. `IP_PLAN_TEST=1 NDK_HEADERS=... bash diagnostics/run_m02.sh pixels` verifies actual refined cut use and production compaction RGBA in both coverage modes. See [scope and evidence](../reports/M04_SPAN_STREAMING.md).
@@ -64,3 +104,10 @@ Run `sh diagnostics/run_m04_spatial.sh stress` on a POSIX C++20 host. Default ru
 ## M04 counted paint-order tree
 
 Run `sh diagnostics/run_m04_counted_order.sh stress` on a POSIX C++20 host (LF scripts). It exercises structural audits, arbitrary splices, partial writes, capacity, page reuse, sparse-rank scaling and seeded stress; retain existing `run_m04_spatial.sh stress`, renderer smoke and both `IP_PLAN_TEST=1` Mesa branches. See [telemetry and scope](../reports/M04_COUNTED_ORDER.md).
+
+### M04 paged publication review
+`sh diagnostics/run_m04_viewport_exchange.sh`, `sh diagnostics/run_m04_paged_document.sh` (strict C++ oracle, optional `CXX=clang++ IP_CXXFLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer -g"`), `sh diagnostics/run_m04_span_sqlite_host.sh` (actual Java writer, SQLite host shim, JNI coordinator and paged owner), `sh diagnostics/run_m04_streaming_pixels.sh` (actual Mesa coverage, staged publication). Tests are review-path evidence only.
+
+## Stage A integrated host route
+
+`sh diagnostics/run_m04_stage_a_host.sh` tests actual native pen callbacks, canonical SQLite writer, span pipeline, GL frame branch and actual EditorStore with a host-only scheduler. Both GLES2 coverage modes are asserted. `IP_STAGE_A_SANITIZE=1 CXX=clang++ sh diagnostics/run_m04_stage_a_host.sh` instruments native code; JVM leak detection disabled. Host shims are confined to diagnostics, never included in app source. See [Stage A review](../reports/M04_PACKAGE1_STAGE_A_REVIEW.md).

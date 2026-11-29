@@ -25,7 +25,7 @@ import java.io.PrintWriter;
 import java.util.Locale;
 
 public final class MainActivity extends Activity implements EditorStore.Listener {
-    private EditorStore documents;
+    private volatile EditorStore documents;
     private boolean eraseMode,erasing,prefixOnly;
     // Process-scoped lane and UI owner. Closed gestures may queue behind an
     // earlier pen-up; the current document cannot switch before all acks.
@@ -132,6 +132,14 @@ public final class MainActivity extends Activity implements EditorStore.Listener
             out.println(prefix+"bytes [uniqueInk,canonicalCharge,retainedMeshes,active,penUpScratchPeak,gpuVbo,"+
                     "gpuVboPeak,historyCharge,saveCharge,savePeak,restoreObservedPeak,uploadScratchPeak,pendingIds,livePublicationCharge,livePublicationChargePeak,publicationRetries] "+
                     java.util.Arrays.toString(NativeBridge.memory()));
+            out.println(prefix+"paged [logicalReserve,baseGpuBytes,baseUploadPeak,totalUploadPeak,unclassified,current,held,loading,failed,viewportAllocated,viewportAllocationHigh,transientBytes,transientHigh,orderedRanges,orderedFrames,orderedAborts,uploadDeferrals,uploadViolations,denseSuffixDeferrals,denseLocalEditFrames] "+java.util.Arrays.toString(NativeBridge.pagedMetrics()));
+            // Explicit adb dump only: process PSS is a physical OS sample,
+            // not a complete GPU-driver or allocation high-water measure.
+            android.os.Debug.MemoryInfo physical=new android.os.Debug.MemoryInfo();
+            android.os.Debug.getMemoryInfo(physical);
+            out.println(prefix+"physical_pss_kib "+physical.getTotalPss()+" private_dirty_kib "+physical.getTotalPrivateDirty()+" memory_stats "+physical.getMemoryStats());
+            out.println(prefix+"heap_bytes java_used="+(Runtime.getRuntime().totalMemory()-Runtime.getRuntime().freeMemory())+" native_allocated="+android.os.Debug.getNativeHeapAllocatedSize());
+            if(documents!=null)out.println(prefix+"dense_navigation [deferredMoves,settledRequests] "+java.util.Arrays.toString(documents.navigationCounters()));
             return;
         }
         boolean mark = args != null && args.length == 1 && "ip-frames-mark".equals(args[0]);
@@ -209,7 +217,7 @@ public final class MainActivity extends Activity implements EditorStore.Listener
 
     private void updateModeButton() {
         if (modeButton != null) {
-            modeButton.setText(new String[]{"Raw", "One-Euro", "Spline", "Compare"}[mode]);
+            modeButton.setText(BuildConfig.IP_PAGED_STAGE_A?"Paged spline":new String[]{"Raw", "One-Euro", "Spline", "Compare"}[mode]);
         }
     }
 
@@ -436,7 +444,7 @@ public final class MainActivity extends Activity implements EditorStore.Listener
         dialog.show();
     }
     private void resolvePrefix(InkPipeline.Ticket t,boolean discard) {
-        if(!documents.acceptsInput() || !ink.resolve(t,discard)) notice("Resolution already pending. Please retry if needed.");
+        if(!documents.acceptsResolution() || !ink.resolve(t,discard)) notice("Resolution already pending. Please retry if needed.");
     }
     private void editMenu() {
         if(ink.blockedTicket()!=null) {recoverPrefix();return;}
@@ -463,7 +471,7 @@ public final class MainActivity extends Activity implements EditorStore.Listener
     // --------------------------------------------
 
     private void resetFingers() {
-        fingers.cancel();
+        fingers.cancel();if(documents!=null)documents.navigationFinished();
     }
 
     private boolean suppressFingers() {
@@ -494,6 +502,7 @@ public final class MainActivity extends Activity implements EditorStore.Listener
 
     private void liftFinger(MotionEvent e, int index) {
         fingers.up(e, e.getPointerId(index));
+        if(!fingers.tracking()&&documents!=null)documents.navigationFinished();
     }
 
     // --------------------------------------------
@@ -620,8 +629,10 @@ public final class MainActivity extends Activity implements EditorStore.Listener
             smoothingPreset = Math.max(0, Math.min(2, state.getInt("smoothingPreset", 1)));
             restoreCamera(state);
         }
+        if(BuildConfig.IP_PAGED_STAGE_A)mode=2;
+        documents=EditorStore.get(this);
         java.io.File spatialCache=getCacheDir();
-        if(spatialCache!=null)NativeBridge.configureSpatialCache(spatialCache.getAbsolutePath());
+        if(!BuildConfig.IP_PAGED_STAGE_A&&spatialCache!=null)NativeBridge.configureSpatialCache(spatialCache.getAbsolutePath());
         inputAudit = new InputAuditRecorder(this);
 
         getWindow().addFlags(
@@ -649,6 +660,7 @@ public final class MainActivity extends Activity implements EditorStore.Listener
                     javax.microedition.khronos.egl.EGLConfig config) {
 
                 NativeBridge.contextCreated();
+                documents.viewportSurface(NativeBridge.pagedContextGeneration(),0,0);
             }
 
             @Override
@@ -658,6 +670,7 @@ public final class MainActivity extends Activity implements EditorStore.Listener
                     int h) {
 
                 NativeBridge.resizeViewport(w, h);
+                documents.viewportSurface(NativeBridge.pagedContextGeneration(),w,h);
                 runOnUiThread(() -> request90Hz());
             }
 
@@ -668,7 +681,9 @@ public final class MainActivity extends Activity implements EditorStore.Listener
                 long entryNs = System.nanoTime();
                 frames.drawStarted();
                 long startNs = System.nanoTime();
+                documents.frameStarted();
                 NativeBridge.render(mode);
+                documents.frameFinished();
                 long endNs = System.nanoTime();
                 frames.rendered(endNs - startNs);
                 // Restart the FPS measurement after idle; a paused canvas
@@ -749,6 +764,7 @@ public final class MainActivity extends Activity implements EditorStore.Listener
 
         modeButton = new Button(this);
         modeButton.setText("Mode 0");
+        modeButton.setEnabled(!BuildConfig.IP_PAGED_STAGE_A);
 
         modeButton.setOnClickListener(v -> {
             mode = (mode + 1) % 4;
@@ -810,7 +826,7 @@ public final class MainActivity extends Activity implements EditorStore.Listener
         );
 
         setContentView(layout);
-        documents=EditorStore.get(this);documents.attach(this);
+        documents.attach(this);
 
         NativeBridge.setSmoothingPreset(smoothingPreset);
         updateModeButton();

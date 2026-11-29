@@ -1,9 +1,11 @@
 #pragma once
+#include "packed_runs.hpp"
 // Included by spatial_pages.hpp after the shared scratch page store. Neither
 // tree is authoritative. Single planner owner; on any mutation failure the
 // caller invalidates BOTH spatial and order roots before another query.
 namespace engine::tablet::spatial {
-class CountedOrder {
+template<bool Compact=false> class BasicCountedOrder {
+    static constexpr size_t seqCap=Compact?compactSequenceFanout:sequenceFanout,locCap=Compact?compactLocatorFanout:orderFanout;
     using Records=std::vector<Record,Alloc<Record>>;
     static constexpr unsigned depthLimit=4; // under the 4096-page cap, valid trees have at most three levels
     PageFile& file_;
@@ -13,24 +15,25 @@ class CountedOrder {
     size_t count_=0;
     struct Position {uint64_t page;size_t slot;};
     struct Entry {Key key=0;uint64_t value=0;};
-    struct Node {uint32_t kind=0,count=0;uint64_t parent=0;std::array<Entry,orderFanout> entries{};};
-    static_assert(sizeof(Node)==16+orderFanout*16);
+    struct Node {uint32_t kind=0,count=0;uint64_t parent=0;std::array<Entry,locCap> entries{};};
+    static_assert(sizeof(Node)==16+locCap*16);
     template<class P> static bool leaf(const P& p) noexcept {return p.kind==SequenceLeaf||p.kind==LocatorLeaf;}
-    static size_t fanout(bool seq) noexcept {return seq?sequenceFanout:orderFanout;}
+    static size_t fanout(bool seq) noexcept {return seq?seqCap:locCap;}
     template<class R> static uint64_t child(const R& r,bool seq) noexcept {return seq?uint64_t(r.key):r.value;}
     static void demand(bool b){if(!b)throw Failure::Invalid;}
     const Page& read(uint64_t id,bool seq,Work& w) {
         const auto& p=file_.read(id,w);
-        demand(seq?sequenceKind(p.kind):locatorKind(p.kind));demand(p.parent!=id);return p;
+        demand(p.compact()==Compact&&(seq?sequenceKind(p.kind):locatorKind(p.kind)));demand(p.parent!=id);return p;
     }
     Node load(uint64_t id,bool seq,Work& w) {
         const auto& p=read(id,seq,w);Node n{};n.kind=p.kind;n.count=p.count;n.parent=p.parent;
-        for(size_t i=0;i<n.count;++i)n.entries[i]={p.entries[i].key,p.entries[i].value};
+        for(size_t i=0;i<n.count;++i){auto r=p.record(i);n.entries[i]={r.key,r.value};}
         return n;
     }
     static Page encode(const Node& n) {
         Page p{};p.kind=n.kind;p.count=n.count;p.parent=n.parent;
-        for(size_t i=0;i<n.count;++i)p.entries[i]={{},n.entries[i].key,n.entries[i].value};
+        if constexpr(Compact)p.magic=compactPageMagic;
+        for(size_t i=0;i<n.count;++i){Record r{{},n.entries[i].key,n.entries[i].value};if constexpr(Compact)p.setPacked(i,r);else p.entries[i]=r;}
         return p;
     }
     void save(uint64_t id,const Node& n){auto p=encode(n);file_.overwrite(id,p);}
@@ -56,22 +59,22 @@ class CountedOrder {
         demand(key>0&&locator_);uint64_t id=locator_,parent=0;Key expectedMax=0;
         for(unsigned depth=0;depth<depthLimit;++depth){
             if(query)++stats_.locatorSteps;
-            const auto& p=read(id,false,w);demand(p.parent==parent&&(!parent||p.entries[p.count-1].key==expectedMax));
-            auto it=std::lower_bound(p.entries.begin(),p.entries.begin()+p.count,key,[](const Record& r,Key k){return r.key<k;});
-            size_t i=size_t(it-p.entries.begin());
+            const auto& p=read(id,false,w);demand(p.parent==parent&&(!parent||p.record(p.count-1).key==expectedMax));
+            size_t i=0,end=p.count;
+            while(i<end){auto m=i+(end-i)/2;if(p.record(m).key<key)i=m+1;else end=m;}
             if(leaf(p))return {id,i};
             if(i==p.count){demand(insertion);--i;}
-            parent=id;expectedMax=p.entries[i].key;id=p.entries[i].value;
+            parent=id;const auto r=p.record(i);expectedMax=r.key;id=r.value;
         }throw Failure::Invalid;
     }
     uint64_t lookupLeaf(Key key,Work& w,bool query){
         auto pos=locateKey(key,w,false,query);const auto& p=read(pos.page,false,w);
-        demand(pos.slot<p.count&&p.entries[pos.slot].key==key);return p.entries[pos.slot].value;
+        demand(pos.slot<p.count);const auto r=p.record(pos.slot);demand(r.key==key);return r.value;
     }
     // Missing key is allowed only for insertion. All other lookups fail closed.
     Position locateSequence(Key key,Work& w,bool query=false) {
         const auto id=lookupLeaf(key,w,query);const auto& s=read(id,true,w);demand(leaf(s));
-        size_t i=0;for(;i<s.count&&s.entries[i].key!=key;++i){}demand(i<s.count);
+        size_t i=0;for(;i<s.count&&s.record(i).key!=key;++i){}demand(i<s.count);
         return {id,i};
     }
     void refresh(uint64_t id,const Node& node,bool seq,Work& w,unsigned depth) {
@@ -92,7 +95,7 @@ class CountedOrder {
             std::move_backward(p.entries.begin()+slot,p.entries.begin()+p.count,p.entries.begin()+p.count+1);
             p.entries[slot]=value;++p.count;save(id,p);refresh(id,p,seq,w,depth);return id;
         }
-        std::array<Entry,orderFanout+1> entries{};
+        std::array<Entry,locCap+1> entries{};
         std::copy_n(p.entries.begin(),slot,entries.begin());entries[slot]=value;
         std::copy(p.entries.begin()+slot,p.entries.begin()+p.count,entries.begin()+slot+1);
         Node right{};right.kind=p.kind;right.parent=p.parent;
@@ -127,7 +130,7 @@ class CountedOrder {
             // Relocations are existing keys only; insert the new key once
             // after its final destination is known. Group by locator leaf,
             // avoiding a full page write for every moved ID on that leaf.
-            std::array<Key,sequenceFanout> keys{};size_t n=0;
+            std::array<Key,seqCap> keys{};size_t n=0;
             for(size_t i=0;i<p.count;++i)if(p.entries[i].key!=newKey)keys[n++]=p.entries[i].key;
             std::sort(keys.begin(),keys.begin()+n);
             for(size_t i=0;i<n;){
@@ -188,9 +191,10 @@ class CountedOrder {
             save(p.parent,parent);refresh(p.parent,parent,seq,w,depth+1);
         }
     }
-    template<class Stop> uint64_t bulk(Records& rows,bool seq,Stop& stop) {
+    template<class Stop> uint64_t bulk(Records& rows,bool seq,Stop& stop,bool isLeaf=true) {
         if(rows.empty())return 0;
-        bool isLeaf=true;const auto cap=fanout(seq);Work w;
+        if(!isLeaf&&rows.size()==1)return child(rows[0],seq);
+        const auto cap=fanout(seq);Work w;
         while(true){
             const size_t groups=(rows.size()+cap-1)/cap;
             Records parents{Alloc<Record>(budget_)};parents.reserve(groups);
@@ -215,7 +219,7 @@ class CountedOrder {
         else for(size_t i=0;i<p.count;++i)collectLocators(child(p.entries[i],true),rows,stop,w,depth+1);
     }
 public:
-    CountedOrder(PageFile& f,Budget& b,OrderStats& s):file_(f),budget_(b),stats_(s){}
+    BasicCountedOrder(PageFile& f,Budget& b,OrderStats& s):file_(f),budget_(b),stats_(s){}
     void reset() noexcept {sequence_=locator_=0;count_=0;}
     template<class Stop> void build(Records& rows,Stop& stop) {
         reset();count_=rows.size();sequence_=bulk(rows,true,stop);
@@ -225,49 +229,149 @@ public:
         demand(std::adjacent_find(loc.begin(),loc.end(),[](const Record& a,const Record& b){return a.key==b.key;})==loc.end());
         locator_=bulk(loc,false,stop);stats_.maintenanceReads+=w.reads;stats_.maintenanceHits+=w.hits;
     }
+    // Bounded bulk construction. Sequence leaves are emitted in canonical
+    // order; locator runs are merged by ID into final balanced leaves. The
+    // only document-scaled vector is one descriptor per native page, bounded
+    // by the fixed disk ceiling, not by strokes or spans.
+    template<class Stop,class Enumerate> void buildStreaming(size_t count,Stop& stop,Enumerate& enumerate){
+        static_assert(Compact);reset();
+        auto less=[](Entry a,Entry b){return a.key<b.key;};
+        PackedRuns<Entry,locCap,decltype(less)> runs(budget_,less);
+        Records seqParents{Alloc<Record>(budget_)},locParents{Alloc<Record>(budget_)};
+        const size_t seqLeaves=(count+seqCap-1)/seqCap,locLeaves=(count+locCap-1)/locCap;
+        if(seqLeaves>diskLimit/pageBytes||locLeaves>diskLimit/pageBytes)throw Failure::Capacity;
+        seqParents.reserve(seqLeaves);locParents.reserve(locLeaves);
+        Node seq{};seq.kind=SequenceLeaf;size_t seen=0;
+        auto writeRun=[&](std::span<const Entry> rows){Node n{};n.kind=LocatorLeaf;n.count=uint32_t(rows.size());std::copy(rows.begin(),rows.end(),n.entries.begin());return allocate(n);};
+        auto append=[&](Key id,uint64_t value){
+            if(stop())throw Failure::Cancelled;
+            demand(id>0&&value>0&&value<=1000001&&seen<count);
+            seq.entries[seq.count++]={id,value};++seen;
+            const auto target=count/seqLeaves+(seqParents.size()<count%seqLeaves);
+            if(seq.count==target){auto page=allocate(seq);auto d=descriptor(page,seq,true);seqParents.push_back({{},d.key,d.value});
+                for(size_t i=0;i<seq.count;++i)runs.add({seq.entries[i].key,page},writeRun,stop);
+                seq.count=0;}
+        };
+        demand(enumerate(append)&&seen==count&&!seq.count&&seqParents.size()==seqLeaves);
+        if(!count)return;
+        sequence_=bulk(seqParents,true,stop,false);
+        Work w;Node loc{};loc.kind=LocatorLeaf;Key prior=0;
+        auto readRun=[&](uint64_t page,std::span<Entry> out){auto n=load(page,false,w);demand(n.kind==LocatorLeaf&&!n.parent);std::copy_n(n.entries.begin(),n.count,out.begin());file_.release(page,LocatorLeaf);return size_t(n.count);};
+        auto emit=[&](Entry row){demand(row.key>prior);prior=row.key;loc.entries[loc.count++]=row;
+            const auto target=count/locLeaves+(locParents.size()<count%locLeaves);
+            if(loc.count==target){auto page=allocate(loc);auto d=descriptor(page,loc,false);locParents.push_back({{},d.key,d.value});loc.count=0;}};
+        runs.drain(writeRun,readRun,emit,stop);demand(!loc.count&&locParents.size()==locLeaves);
+        locator_=bulk(locParents,false,stop,false);count_=count;
+        stats_.maintenanceReads+=w.reads;stats_.maintenanceHits+=w.hits;
+    }
+    template<class Stop,class Emit> void visitIds(Stop& stop,Emit& emit,Work& w){
+        auto walk=[&](auto&& self,uint64_t page,unsigned depth)->void{
+            if(stop())throw Failure::Cancelled;
+            demand(depth<depthLimit);auto n=load(page,false,w);
+            if(leaf(n)){for(size_t i=0;i<n.count;++i){if(stop())throw Failure::Cancelled;emit(n.entries[i].key,n.entries[i].value);}}
+            else for(size_t i=0;i<n.count;++i)self(self,n.entries[i].value,depth+1);
+        };if(locator_)walk(walk,locator_,0);
+    }
+    // Audit the locator/sequence bijection by bounded sorted ID windows.
+    // This scans sequential leaves, not one random leaf read/sort per ID.
+    // The callback observes verified (ID, span total) pairs only.
+    template<class Stop,class Emit> void auditCompactLinks(Stop& stop,Emit& emit,Work& w){
+        static_assert(Compact);
+        struct Link {Key key=0;uint64_t leaf=0,value=0;bool seen=false;};
+        constexpr size_t batchLimit=65536;
+        std::vector<Link,Alloc<Link>> batch{Alloc<Link>(budget_)};batch.reserve(std::min(count_,batchLimit));
+        uint64_t checked=0;
+        auto scan=[&](auto&& self,uint64_t page,unsigned depth)->void{
+            if(stop())throw Failure::Cancelled;
+            demand(depth<depthLimit);auto n=load(page,true,w);
+            if(!leaf(n)){for(size_t i=0;i<n.count;++i)self(self,uint64_t(n.entries[i].key),depth+1);return;}
+            for(size_t i=0;i<n.count;++i){if(stop())throw Failure::Cancelled;const auto r=n.entries[i];if(r.key<batch.front().key||r.key>batch.back().key)continue;
+                auto it=std::lower_bound(batch.begin(),batch.end(),r.key,[](const Link& l,Key k){return l.key<k;});
+                demand(it!=batch.end()&&it->key==r.key&&!it->seen&&it->leaf==page);it->seen=true;it->value=r.value;}
+        };
+        auto flush=[&]{if(batch.empty())return;scan(scan,sequence_,0);for(const auto& l:batch){if(stop())throw Failure::Cancelled;demand(l.seen);emit(l.key,l.value);++checked;}batch.clear();};
+        auto add=[&](Key key,uint64_t leafPage){batch.push_back({key,leafPage,0,false});if(batch.size()==batchLimit)flush();};
+        visitIds(stop,add,w);flush();demand(checked==count_);
+    }
+    // Durable restore validates both root structures, parent locators,
+    // sequence weights, locator ordering and page reachability before use.
+    struct IgnoreValue {void operator()(Key,uint64_t)const noexcept{}};
+    template<class Mark,class Stop,class OnValue=IgnoreValue,class OnSequence=IgnoreValue> void restore(uint64_t sequence,uint64_t locator,size_t count,Key tail,uint64_t sequencePages,uint64_t locatorPages,Mark& mark,Stop& stop,Work& w,bool spanValues=false,OnValue onValue={},OnSequence onSequence={}){
+        reset();sequence_=sequence;locator_=locator;count_=count;
+        if(!count){demand(!sequence&&!locator&&!tail&&!sequencePages&&!locatorPages);return;}
+        uint64_t seqPages=0,locPages=0;
+        auto sequenceAudit=[&](auto&& self,uint64_t id,uint64_t parent,unsigned depth)->uint64_t{
+            if(stop())throw Failure::Cancelled;
+            demand(depth<depthLimit);mark(id);++seqPages;
+            auto node=load(id,true,w);demand(node.parent==parent);if(leaf(node)){for(size_t i=0;i<node.count;++i){demand(spanValues?node.entries[i].value>0:node.entries[i].value==0);onSequence(node.entries[i].key,node.entries[i].value);}return node.count;}
+            uint64_t countHere=0;
+            for(size_t i=0;i<node.count;++i){auto n=self(self,uint64_t(node.entries[i].key),id,depth+1);demand(n==node.entries[i].value&&n<=UINT64_MAX-countHere);countHere+=n;}
+            return countHere;
+        };
+        Key prior=0;uint64_t locRows=0,cachedLeaf=0;std::array<Key,seqCap> cachedKeys{};size_t cachedCount=0;
+        auto locatorAudit=[&](auto&& self,uint64_t id,uint64_t parent,unsigned depth)->Key{
+            if(stop())throw Failure::Cancelled;
+            demand(depth<depthLimit);mark(id);++locPages;
+            auto node=load(id,false,w);demand(node.parent==parent);
+            if(leaf(node)){for(size_t i=0;i<node.count;++i){const auto& row=node.entries[i];demand(row.key>prior);prior=row.key;++locRows;
+                if constexpr(!Compact){if(cachedLeaf!=row.value){const auto& seq=read(row.value,true,w);demand(leaf(seq));cachedCount=seq.count;
+                    for(size_t j=0;j<cachedCount;++j)cachedKeys[j]=seq.record(j).key;
+                    std::sort(cachedKeys.begin(),cachedKeys.begin()+cachedCount);cachedLeaf=row.value;}
+                demand(std::binary_search(cachedKeys.begin(),cachedKeys.begin()+cachedCount,row.key));}}}
+            else for(size_t i=0;i<node.count;++i)demand(self(self,node.entries[i].value,id,depth+1)==node.entries[i].key);
+            return node.entries[node.count-1].key;
+        };
+        demand(sequence&&locator&&tail>0&&sequenceAudit(sequenceAudit,sequence,0,0)==count);
+        locatorAudit(locatorAudit,locator,0,0);
+        demand(seqPages==sequencePages&&locPages==locatorPages&&locRows==count&&rank(tail,w,false)==count);
+        if constexpr(Compact)auditCompactLinks(stop,onValue,w);
+    }
     size_t count()const noexcept{return count_;}
-    void insertAfter(Key prev,Key key,Work& w) {
-        demand(key>0&&prev!=key);
+    void insertAfter(Key prev,Key key,Work& w,uint64_t leafValue=0) {
+        demand(key>0&&prev!=key&&leafValue<=1000001);
         if(locator_){auto pos=locateKey(key,w,true);auto p=load(pos.page,false,w);demand(pos.slot==p.count||p.entries[pos.slot].key!=key);}
         uint64_t dest;
-        if(!sequence_){demand(!prev&&!count_&&!locator_);Node p{};p.kind=SequenceLeaf;p.count=1;p.entries[0]={key,0};sequence_=dest=allocate(p);}
+        if(!sequence_){demand(!prev&&!count_&&!locator_);Node p{};p.kind=SequenceLeaf;p.count=1;p.entries[0]={key,leafValue};sequence_=dest=allocate(p);}
         else{
             Position pos{};
             if(prev){pos=locateSequence(prev,w);++pos.slot;}
             else{uint64_t id=sequence_;for(unsigned depth=0;;++depth){demand(depth<depthLimit);auto p=load(id,true,w);if(leaf(p)){pos={id,0};break;}id=child(p.entries[0],true);}}
-            dest=insertAt(pos.page,pos.slot,{key,0},true,w,0);
+            dest=insertAt(pos.page,pos.slot,{key,leafValue},true,w,0);
         }
         setLocator(key,dest,w,true);++count_;
     }
+    uint64_t leafValue(Key key,Work& w){auto pos=locateSequence(key,w);const auto& node=read(pos.page,true,w);return node.record(pos.slot).value;}
+    void replaceLeafValue(Key key,uint64_t value,Work& w){demand(value<=1000001);auto pos=locateSequence(key,w);auto node=load(pos.page,true,w);node.entries[pos.slot].value=value;save(pos.page,node);}
     void remove(Key key,Work& w) {
         demand(count_);const auto seq=locateSequence(key,w),loc=locateKey(key,w);
         eraseAt(loc.page,loc.slot,false,w,0);eraseAt(seq.page,seq.slot,true,w,0);--count_;
         demand(bool(count_)==bool(sequence_)&&bool(count_)==bool(locator_));
     }
     uint64_t leafFor(Key key,Work& w){return lookupLeaf(key,w,true);}
-    struct LeafRanks {std::array<Key,sequenceFanout> ids{};size_t count=0;uint64_t prefix=0;};
+    struct LeafRanks {std::array<Key,seqCap> ids{};size_t count=0;uint64_t prefix=0;};
     LeafRanks leafRanks(uint64_t id,Work& w,bool query=true){
         LeafRanks result;
         const auto& node=read(id,true,w);demand(leaf(node));result.count=node.count;
-        for(size_t i=0;i<node.count;++i)result.ids[i]=node.entries[i].key;
+        for(size_t i=0;i<node.count;++i)result.ids[i]=node.record(i).key;
         uint64_t parentId=node.parent,subtree=node.count;
         for(unsigned depth=0;depth<depthLimit;++depth){
             if(query)++stats_.rankSteps;
             demand(result.prefix<=subtree-result.count);
             if(!parentId){demand(id==sequence_&&subtree==count_);return result;}
-            const auto& parent=read(parentId,true,w);const auto slot=childSlot(parent,id,true);
-            demand(parent.entries[slot].value==subtree);
-            for(size_t i=0;i<slot;++i){demand(parent.entries[i].value<=UINT64_MAX-result.prefix);result.prefix+=parent.entries[i].value;}
-            id=parentId;parentId=parent.parent;subtree=weight(parent);demand(subtree>=result.count);
+            const auto& parent=read(parentId,true,w);demand(!leaf(parent));size_t slot=0;uint64_t parentWeight=0;
+            for(;slot<parent.count&&uint64_t(parent.record(slot).key)!=id;++slot){auto v=parent.record(slot).value;demand(v<=UINT64_MAX-result.prefix&&v<=UINT64_MAX-parentWeight);result.prefix+=v;parentWeight+=v;}
+            demand(slot<parent.count&&parent.record(slot).value==subtree);
+            for(size_t i=slot;i<parent.count;++i){auto v=parent.record(i).value;demand(v<=UINT64_MAX-parentWeight);parentWeight+=v;}
+            id=parentId;parentId=parent.parent;subtree=parentWeight;demand(subtree>=result.count);
         }throw Failure::Invalid;
     }
     uint64_t rank(Key key,Work& w,bool query=true){const auto r=leafRanks(lookupLeaf(key,w,query),w,query);
         const auto it=std::find(r.ids.begin(),r.ids.begin()+r.count,key);demand(it!=r.ids.begin()+r.count);
         return r.prefix+uint64_t(it-r.ids.begin())+1;
     }
-#ifndef __ANDROID__
     uint64_t sequenceRoot()const noexcept{return sequence_;}
     uint64_t locatorRoot()const noexcept{return locator_;}
-#endif
 };
+using CountedOrder=BasicCountedOrder<false>;
+using CompactCountedOrder=BasicCountedOrder<true>;
 }

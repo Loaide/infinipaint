@@ -1,3 +1,59 @@
+# M04 Package 1 — Stage B Android test candidate handoff
+
+Resume from `M04_PACKAGE1_STAGE_B_ANDROID_TEST_CANDIDATE.zip` on verified `f7cb48015e21f3e85d7ddb6dc1e82d8fab6b2991`; apply manifest guard on separate worktree. [Host evidence](../reports/M04_PACKAGE1_STAGE_B_ANDROID_CANDIDATE.md) · [Android verification](M04_STAGE_B_ANDROID_TEST.md). Do not repeat only dot-count capacity tests; obtain actual isolated Android build, input/presentation and memory evidence. Keep explicit held/loading, do not falsely call B complete. No owner-data migration, no normal-app installation or merge.
+
+# M04 Package 1 — Stage B ordered integration handoff (NOT ACCEPTED)
+
+Resume from `M04_PACKAGE1_STAGE_B_INTEGRATION_REVIEW.zip`, verified base `f7cb48015e21f3e85d7ddb6dc1e82d8fab6b2991`, branch `feature/m04-scalable-renderer`. [Review and fixed gates](../reports/M04_PACKAGE1_STAGE_B_INTEGRATION_REVIEW.md) · [actual host logs](../reports/M04_PACKAGE1_STAGE_B_INTEGRATION_HOST_RESULTS.txt). Strict fallback pixel mismatch resolved; actual opt-in coordinator/frame loop automatically handles over-budget viewport via bounded ordered ranges. Both coverage modes, real EditorStore and mixed overflow pass. 32 MiB transient lane charged within unchanged envelope; tablet-size overlap refusal verified. Preserve exact-camera only, no raster reprojection. Dense nonappend edits hold old revision pending composition; continuous dense navigation, full physical/aggregate memory and latency/representative traces remain. No new milestones; no Android build/device or merge approval.
+
+# M04 Package 1 — Stage B ordered rendering handoff
+
+Resume from `M04_PACKAGE1_STAGE_B_ORDERED_REVIEW.zip`, base `f7cb48015e21f3e85d7ddb6dc1e82d8fab6b2991`, known `feature/m04-scalable-renderer`. Verify manifest. [Review](../reports/M04_PACKAGE1_STAGE_B_ORDERED_REVIEW.md) · [logs](../reports/M04_PACKAGE1_STAGE_B_ORDERED_HOST_RESULTS.txt). First resolve exact fallback FBO vs default framebuffer parity (whole and ordered FBO agree; same-camera complete streamed/default resident agree). Then connect per-slice ordered range lease, coordinator GL credits, transient single-camera presentation, pending ink/tombstones and lifecycle to existing opt-in production path. Maintain strict aggregate budgets and all B1–B5 gates; do not reproject a cached image or declare a prefix complete. Keep original shader/thresholds, spline policy, future LOD/Vulkan scope and Stage C unchanged. No install/merge.
+
+# M04 Package 1 — Stage B hardening handoff
+
+Resume from `M04_PACKAGE1_STAGE_B_HARDENING_REVIEW.zip`, GitHub base `f7cb48015e21f3e85d7ddb6dc1e82d8fab6b2991`, known branch `feature/m04-scalable-renderer`. Verify manifest and baseline before modification. [Review](../reports/M04_PACKAGE1_STAGE_B_HARDENING_REVIEW.md) · [Host evidence](../reports/M04_PACKAGE1_STAGE_B_HARDENING_HOST_RESULTS.txt). Same five gates. Main unresolved B2 issue is true byte-over-budget dense viewport (not the former arbitrary count cap). Evaluate bounded ordered paint-order ranges or worker runs and complete target publication, preserving whole-stroke coverage, no retained raster nav, no truncation, no budget growth. B1 aggregate physical allocation, B4 representative scale/opening UX still open. Keep full canonical proof, spline policy and opt-in path; no install/merge. Stage C and later LOD/residency/Vulkan gates unchanged.
+
+# M04 Package 1 — Stage B reiteration handoff
+
+Resume from `M04_PACKAGE1_STAGE_B_REITERATION_REVIEW.zip`, base `f7cb48015e21f3e85d7ddb6dc1e82d8fab6b2991`. Verify payload/base hashes. Same B1–B5 fixed scope. Prioritize over-limit exact viewport handling and complete resource accounting; do not treat a safe capacity refusal or sparse million fixture as final performance acceptance. Full canonical proof preserved on reopen. See [report](../reports/M04_PACKAGE1_STAGE_B_REITERATION_REVIEW.md) and [host outputs](../reports/M04_PACKAGE1_STAGE_B_REITERATION_HOST_RESULTS.txt). Owner-approved spline policy, default resident diagnostic reference, opt-in `-PipPagedStageA=true`, Stage C and later packages unchanged. No install/merge.
+
+# M04 Package 1 — Stage B handoff (2026-11-28)
+
+Resume from `M04_PACKAGE1_STAGE_B_REVIEW.zip`, base `f7cb48015e21f3e85d7ddb6dc1e82d8fab6b2991` on `feature/m04-scalable-renderer`. Verify manifest and baseline before changes. Owner approved production spline, resident/raw/One-Euro/Compare development diagnostics. Continue with the same five Stage B gates, especially remaining measured resource/continuity/scale gaps in the [report](../reports/M04_PACKAGE1_STAGE_B_REVIEW.md); never treat held as target presentation, a dot fixture as representative handwriting, or host EGL as Android acceptance. Keep opt-in `-PipPagedStageA=true`, no install/merge before verified candidate review. Stage C and subsequent certified LOD, advanced residency and Vulkan remain unchanged.
+
+# M04 Package 1 — Stage A handoff (2026-11-28)
+
+Resume from cumulative `M04_PACKAGE1_STAGE_A_REVIEW.zip` at `f7cb48015e21f3e85d7ddb6dc1e82d8fab6b2991`. Verify manifest. Use the connected opt-in `-PipPagedStageA=true` route, not another isolated viewer. Stage B: account shared resources, dense viewport/coverage recovery, capacity-safe switch/derived repair, cold/warm and stress testing; Stage C Android compile/instrumentation/tablet and independent review. Default resident path preserved. [Review and exact continuation](../reports/M04_PACKAGE1_STAGE_A_REVIEW.md). No install/merge.
+
+## Latest review checkpoint — NOT ACCEPTED
+
+Resume from cumulative `M04_PACKAGE1_COVERAGE_ERASER_REVIEW.zip`, base `f7cb48015e21f3e85d7ddb6dc1e82d8fab6b2991`. Verify manifest and base before editing. Complete geometry may draw a target only through `ViewportGpu::drawCovered`; refusal does not present that target. Paged eraser is worker-only and requires the current durable root; pending pen/tombstone overlays are not yet implemented. Next: nonblocking live-ink admission/handoff, durable ID refill, coherent pending overlays, production activation and frame-loop integration with explicit unavailable-coverage behavior, shared credit and representative resource verification. No install/merge. [Review](../reports/M04_PACKAGE1_COVERAGE_ERASER_REVIEW.md).
+
+## Latest review checkpoint — NOT ACCEPTED
+
+Resume from cumulative `M04_PACKAGE1_PAGED_PUBLICATION_REVIEW.zip` on `f7cb48015e21f3e85d7ddb6dc1e82d8fab6b2991`. [Review](../reports/M04_PACKAGE1_PAGED_PUBLICATION_REVIEW.md). Verify manifest and base before editing. Keep existing resident path until paged input/eraser/overlay/GL lifecycle is integrated and measured. No install or merge.
+
+## M04 Package 1 local canonical edit streaming — REVIEW ONLY / OPEN
+
+Host bounded complete viewport continuation and local canonical Writer-to-derived index publication pass exact references, rollback, randomized edits and overflow recovery; actual EditorStore editable model/GL publication remains resident and unconnected. Android build/instrumentation unrun. No install/merge.  [Scope, results and remaining gates](../reports/M04_PACKAGE1_EDIT_STREAMING_REVIEW.md).
+
+# Current handoff — M04 Package 1 continuation review, not accepted
+
+Verified GitHub `f7cb48015e21f3e85d7ddb6dc1e82d8fab6b2991` on `feature/m04-scalable-renderer`; all 43 prior overlay hashes checked. Complete bounded v2 viewport assembly and once-per-stroke verification host-tested; source and logs preserved. Next: paged editable lifecycle, incremental derived-generation identity and production edit maintenance, latest-intent publication/retirement, then Android acceptance. No install/merge or new approval. [Review and remaining gates](../reports/M04_PACKAGE1_CONTINUATION_REVIEW.md).
+
+# Current handoff — M04 Package 1 streaming bridge review, not accepted
+
+Verified GitHub commit `f7cb48015e21f3e85d7ddb6dc1e82d8fab6b2991` on `feature/m04-scalable-renderer`; prior 31-file capacity overlay hashes checked. [Streaming review and remaining gates](../reports/M04_PACKAGE1_STREAMING_REVIEW.md) · [host logs](../reports/M04_PACKAGE1_STREAMING_HOST_RESULTS.txt). Lossless adaptive compressed pages now pass synthetic two-group million fixture within existing limits, with native journal included. Real JNI revision-pinned source port and nonresident Mesa v1 host consumer pass pixel parity. Actual Android SQLite adapter is review-only; `EditorStore.activate`, edit model, overlay/durable publication and GL application integration remain resident and unconnected. Next: paged editable lifecycle and complete cancellable viewport publication, representative dense capacity and device acceptance. No install/merge, no new approval.
+
+# Current handoff — M04 Package 1 capacity review, not accepted
+
+GitHub commit `f7cb48015e21f3e85d7ddb6dc1e82d8fab6b2991` on `feature/m04-scalable-renderer` retrieved; prior 25-file recovery hashes verified. Cumulative review source not committed. [Capacity report](../reports/M04_PACKAGE1_CAPACITY.md) · [final host output](../reports/M04_PACKAGE1_CAPACITY_HOST_RESULTS.txt). Sparse synthetic 1M index under existing quota; shuffled exact order, rollback journal and bounded audit verified. Dense two-group capacity not supported, native backing not approved/Android-tested, no production nonresident integration. Start with actual revision-pinned canonical storage owner and coherent paged edit/renderer lifecycle; solve representative dense capacity and preserve all existing fidelity/budget/ADR gates. Do not reinstall previous candidate or confuse index capacity with rendering throughput.
+
+# Current handoff — M04 Package 1 recovery, not accepted
+
+Inspected `feature/m04-scalable-renderer` / `f7cb48015e21f3e85d7ddb6dc1e82d8fab6b2991`, source verified against owner archive and prior patch. [Reconstruction report](../reports/M04_PACKAGE1_RECOVERY.md) · [host output](../reports/M04_PACKAGE1_RECOVERY_HOST_RESULTS.txt). Review-only uncommitted checkpoint: native verified-source materialization, transactional page backing, global catalog and local maintenance tested on host. Android production integration, strict physical quota, million-stroke admission and full verification remain open. No architecture approval change; preserve v1/GLES2, ADR-013 and later Vulkan gate. See report for exact continuation.
+
 # Current handoff — M04 span access and localized compaction
 
 Inspected owner archive `9db632b4662da8113273d95eb0abca6d901d9156`, `feature/m04-scalable-renderer`; [candidate report](../reports/M04_SPAN_STREAMING.md), [host logs](../reports/M04_SPAN_STREAMING_HOST_RESULTS.txt). Android build/tablet acceptance pending. Retain exact whole-stroke fallback. Do not treat lazy per-record span cache and resident cuts as complete Package 1. Global durable paired span roots, independent nonresident canonical retrieval and affected-range maintenance of global spans remain open. Preserve existing mesh limits and approved later LOD/residency/Vulkan gates.

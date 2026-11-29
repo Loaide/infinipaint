@@ -1,0 +1,159 @@
+M04 reconstruction host output; branch feature/m04-scalable-renderer; inspected f7cb48015e21f3e85d7ddb6dc1e82d8fab6b2991. Uncommitted review source.
+
+=== source ===
+PASS seeds=64 ranges=6400 exact_packets=392936 exact_vertices=2577432 peak_disk=46678016
+PASS identity/extent, 40 cancelled range reads, late leaf corruption, short/excess/late-corrupt source, digest/header/mesh mismatches, 40 cancelled builds, recovery
+PASS generated samples=100000 (no raw history or mesh), disk=26050560 build_ms=207.450 direct128_us=84.858 pages=5
+PASS SQLite canonical fixture strokes=12 groups=782 exact_packets=49635 exact_vertices=338340 viewport_queries=200 stale_revision/missing_chunk rejected
+
+=== global ===
+PASS seeds=16 local_edits=1600 ordered_group_queries=3360 reopens=160
+PASS overflow/cancellation atomicity, 10 failed writes/commits, 20 cancelled edits, stale edit, wrong old bounds, truncated old coverage, CRC corruption and rebuild
+N=1000 groups=2000 native_bytes=376832 sqlite_bytes=401408 observed_peak=438856 build_ms=3.657 reopen_ms=1.526 edit_pages=4
+N=10000 groups=20000 native_bytes=3293184 sqlite_bytes=3411968 observed_peak=3453520 build_ms=24.177 reopen_ms=21.283 edit_pages=4
+N=100000 groups=200000 native_bytes=32292864 sqlite_bytes=33316864 observed_peak=33362520 build_ms=188.686 reopen_ms=236.194 edit_pages=6
+CAPACITY (not 1M support): generated=16385/1000000 dynamic_peak=32983040 old generation preserved
+
+=== durable ===
+PASS seeds=16 edits=4320 ordered_queries=576 durable reopens=160
+PASS 4 identity mismatches, 12 write/commit faults, 20 cancellation positions, stale same revision, process death rollback, CRC and semantic bound corruption, missing page
+N=1000 logical_bytes=573440 sqlite_bytes=606208 observed_peak_files=606208 build_ms=2.264 audit_reopen_ms=0.708 local_commit_ms=8.832 local_page_writes=10
+N=10000 logical_bytes=4702208 sqlite_bytes=4861952 observed_peak_files=4861952 build_ms=13.845 audit_reopen_ms=9.703 local_commit_ms=29.708 local_page_writes=12
+N=100000 logical_bytes=45514752 sqlite_bytes=46952448 observed_peak_files=46952448 build_ms=220.773 audit_reopen_ms=144.276 local_commit_ms=32.527 local_page_writes=12
+
+=== spatial ===
+seed=13792 edits=1200 ordered_oracle=3634 fast=1200 rebuilds=1 compactions=7 peak_disk=835584 peak_dynamic=59376
+PASS 10 allocation failure points and real partial-write fault
+PASS fault injection, cancellation, capacity, overlay compaction, incomplete delta
+PASS compaction 3 injected writes, 24 cancellation positions, paired-generation recovery
+PASS all 78 dirty-eviction/final-flush write failure sites
+PASS dense compaction 8192-page visit ceiling, no partial roots
+PASS dense 65,537 overlaps: strict overflow and complete ordered control
+N=1000 k=256 build_ms=0.752 first_query_us=89.225 p50_us=5.208 p95_us=5.438 max_us=96.736 spatial_pages/query=5.00 bounds/query=272.00 reads/query=0.020 rank_lookups/query=256.00 disk=507904 dynamic_peak=64512
+N=10000 k=256 build_ms=7.853 first_query_us=820.687 p50_us=5.649 p95_us=5.819 max_us=820.687 spatial_pages/query=6.00 bounds/query=323.00 reads/query=0.350 rank_lookups/query=256.00 disk=4620288 dynamic_peak=645024
+N=100000 k=256 build_ms=89.809 first_query_us=2727.229 p50_us=5.589 p95_us=5.679 max_us=2727.229 spatial_pages/query=6.00 bounds/query=345.00 reads/query=0.993 rank_lookups/query=256.00 disk=45432832 dynamic_peak=6450016
+localized N=1000 cycles=8 rows/cycle=256 rebuilds=0 median_ms=8.072 max_ms=9.942 median_visits=1551 max_visits=1656 median_writes=11 max_writes=11 peak_disk=573440
+localized N=10000 cycles=8 rows/cycle=256 rebuilds=0 median_ms=12.075 max_ms=16.533 median_visits=2644 max_visits=2644 median_writes=10 max_writes=12 peak_disk=4702208
+localized N=100000 cycles=8 rows/cycle=256 rebuilds=0 median_ms=12.169 max_ms=12.636 median_visits=2644 max_visits=2644 median_writes=10 max_writes=12 peak_disk=45514752
+
+=== order ===
+seed=13792 ops=3000 checks=15549 splits=35 merges=35 borrows=357 reused=32 peak_disk=245760
+seed=13792 multi_gap_batches=600 exact_oracle=600 incremental=600 classification_reject=0 compactions=10
+PASS cascading split/merge at N=16384, exact all-page audit
+PASS cascading split/merge at N=65536, exact all-page audit
+PASS 160 forced split/merge cycles; disk plateau=114688 bytes
+PASS borrow path
+PASS N=256 9 partial-write sites in split, fail closed then exact rebuild
+PASS N=256 8 partial-write sites in merge, fail closed then exact rebuild
+PASS N=8192 38 partial-write sites in split, fail closed then exact rebuild
+PASS N=8192 38 partial-write sites in merge, fail closed then exact rebuild
+PASS exact disk-capacity failure during split
+PASS multi-gap splices, invalid deltas, empty transition, geometry-only edit, CRC32C and sequence corruption
+PASS semantic parent-count and separator faults, full-page CRC oracle
+N=1000 middle_splices=200 rebuilds=0 splice_p50_us=29.805 p95_us=32.248 max_us=168.844 writes_p50=3 writes_p95=3 writes_max=3 post_insert_query_p50_us=11.237 p95_us=13.410 max_us=83.887 disk_peak=507904
+N=10000 middle_splices=200 rebuilds=0 splice_p50_us=38.508 p95_us=61.292 max_us=195.665 writes_p50=3 writes_p95=3 writes_max=3 post_insert_query_p50_us=8.663 p95_us=13.160 max_us=736.310 disk_peak=4620288
+N=100000 middle_splices=200 rebuilds=0 splice_p50_us=106.430 p95_us=1337.195 max_us=2384.473 writes_p50=8 writes_p95=72 writes_max=137 post_insert_query_p50_us=58.357 p95_us=83.146 max_us=2296.470 disk_peak=46776320
+
+=== resident ===
+PASS seeds=64 query_oracles=7680 exact_packets=380442 direct_pages=12703 builds=64 hits=64 peak_disk=54837248
+PASS dirty/reopen promotion, stale revision, CRC root/leaf, truncation, real partial write, 40 cancelled builds, capacity and recovery
+PASS five source-key mismatches, four invalid range extents, strict quota eviction and reopened ownership
+scale samples=1000 disk=294912 build_ms=2.042 direct128_p50_us=58.869 p95_us=79.630 max_pages=4
+scale samples=10000 disk=2654208 build_ms=28.607 direct128_p50_us=63.096 p95_us=82.895 max_pages=5
+scale samples=100000 disk=26050560 build_ms=146.079 direct128_p50_us=102.665 p95_us=122.385 max_pages=5
+
+=== canonical ===
+PASS seed=13792 strokes=30 raw=19415 exact_chords=111865 exact_curve_evaluations=244579 bounds=342944 packets=5892
+PASS failure cases: invalid input, cancellation/poison, terminal rejection, allocation, malformed/truncated/excess samples, range limits, bad version, dot and end sentinel
+PASS allocation-disabled samples=1000000 moving=0 spans=0 emissions=1 replay_ms=40.738 state=512 range_state=94496 range_max_result=21100
+PASS allocation-disabled samples=100000 moving=1 spans=99999 emissions=299998 replay_ms=50.053 state=512 range_state=94496 range_max_result=21100
+PASS real JNI range: partition parity, exact overlapping packet, terminal, stale/busy tokens, extent checks, partial finish, 100 discard cycles, zero active leases: [108, 108, 668, 890892, 7, 64224, 7704645, 548728, 0, 94496, 262144, 64]
+
+=== renderer ===
+PASS bridge: incremental VBO, real One-Euro/spline/preset geometry differences, lazy uploads, culling, zoom, same-time, context restore, clear, zero unrelated undo upload; incremental_bytes=2376
+PASS production canonical replay: 31 allocation failures, four mesh budget failures, scratch and translation rejection, charge lifetime and exact retry
+PASS parked GL switch rejected at slice=63974399; identical retry fits after 64 patch nodes retire; cancel retained/released 95544 live VBO bytes
+PASS M04.3-B: parked mutation, contended publication, retry, live/commit handoff, context rebuild
+PASS M04.3-C planner: exact fallback, stale camera, ordered delta/epoch backpressure, bounded live retirement, context recovery; hits=20 fallback=11 backpressure=8 retired=9
+PASS live prefix: 8193 values, concurrent frozen count, group rollover, allocation rollback, final-owner credit
+PASS scheduler: 200000 ordered moves, full ownership, 200000 latest publications, coalesced wake delivery
+PASS InkLane: parked consumer, FIFO, terminal reserve, bounded saturation, 100 reuse cycles, idle interrupt
+PASS deterministic mixed gesture stress: 5329 strokes
+PASS production InkPipeline: FIFO, both blocked phases, repeated retry/discard, reserved terminal, sample failure, cancel races, bounded callbacks
+
+=== pixels ===
+GL_VERSION=OpenGL ES 2.0 Mesa 25.0.7-2 GL_RENDERER=llvmpipe (LLVM 19.1.7, 256 bits)
+verified context coverage path: max_blend=1
+mode=0 live width_px=1.83/2.96/4.06/5.22
+mode=0 completed width_px=1.83/2.96/4.06/5.22
+mode=0 pen_up changed_pixels=0 sum_max_rgb_delta=0
+mode=2 live width_px=1.84/2.97/4.07/5.25
+mode=2 completed width_px=1.84/2.97/4.07/5.25
+mode=2 pen_up changed_pixels=0 sum_max_rgb_delta=0
+composite order probe red: thick_only=51 thick_last=51 thin_last=85
+equivalent path max RGB delta=0/255
+equivalent path max RGB delta=0/255
+equivalent path max RGB delta=0/255
+equivalent path max RGB delta=0/255
+PASS: 300-sample live paged prefix and sealed four-mode context parity
+PASS: v1 codec and reconstruction vertex bytes + 4-mode RGBA parity
+PASS: 4097-sample canonical chunk boundary, exact vertex bytes, 48 four-mode RGBA comparisons after context recreation
+PASS: 96 exact refined RGBA frames, actual span rows=170 skipped_vertices=2419380 builds=2 queries=15
+PASS: production localized compaction after 257 moved records, exact viewport RGBA and visible witness, zero rebuilds
+PASS spatial RGBA fixture: 171 extra exact comparisons, multi-page crossings, alpha, zoom, motion, context, disk fault, epoch, overlay and counted middle-splice undo/redo
+PASS: production GLES2 shader, pressure dots/taper, pen-up, and completed order
+PASS: 381 matched-plan versus exact-fallback RGBA frames
+Warning: extension 'GL_EXT_blend_minmax' cannot be disabled
+GL_VERSION=OpenGL ES 2.0 Mesa 25.0.7-2 GL_RENDERER=llvmpipe (LLVM 19.1.7, 256 bits)
+verified context coverage path: max_blend=0
+mode=0 live width_px=1.88/3.00/4.00/5.25
+mode=0 completed width_px=1.88/3.00/4.00/5.25
+mode=0 pen_up changed_pixels=0 sum_max_rgb_delta=0
+mode=2 live width_px=1.88/3.00/4.12/5.25
+mode=2 completed width_px=1.88/3.00/4.12/5.25
+mode=2 pen_up changed_pixels=0 sum_max_rgb_delta=0
+composite order probe red: thick_only=51 thick_last=51 thin_last=85
+equivalent path max RGB delta=0/255
+equivalent path max RGB delta=0/255
+equivalent path max RGB delta=0/255
+equivalent path max RGB delta=0/255
+diagonal taper fallback vs MAX max RGB delta=8/255
+PASS: 300-sample live paged prefix and sealed four-mode context parity
+PASS: v1 codec and reconstruction vertex bytes + 4-mode RGBA parity
+PASS: 4097-sample canonical chunk boundary, exact vertex bytes, 48 four-mode RGBA comparisons after context recreation
+PASS: 96 exact refined RGBA frames, actual span rows=170 skipped_vertices=2419380 builds=2 queries=15
+PASS: production localized compaction after 257 moved records, exact viewport RGBA and visible witness, zero rebuilds
+PASS spatial RGBA fixture: 171 extra exact comparisons, multi-page crossings, alpha, zoom, motion, context, disk fault, epoch, overlay and counted middle-splice undo/redo
+PASS: production GLES2 shader, pressure dots/taper, pen-up, and completed order
+PASS: 381 matched-plan versus exact-fallback RGBA frames
+
+=== sanitizer-durable ===
+PASS seeds=8 edits=2160 ordered_queries=288 durable reopens=80
+PASS 4 identity mismatches, 12 write/commit faults, 20 cancellation positions, stale same revision, process death rollback, CRC and semantic bound corruption, missing page
+
+=== sanitizer-global ===
+(No output: final repeat hit execution time limit; not counted as PASS.)
+
+=== sanitizer-source ===
+(No output: final repeat hit execution time limit; not counted as PASS.)
+
+=== Earlier intermediate run: stage1-source ===
+PASS seeds=64 ranges=6400 exact_packets=392936 exact_vertices=2577432 peak_disk=46678016
+PASS identity/extent, 40 cancelled range reads, late leaf corruption, short/excess/late-corrupt source, digest/header/mesh mismatches, 40 cancelled builds, recovery
+PASS generated samples=100000 (no raw history or mesh), disk=26050560 build_ms=200.323 direct128_us=82.855 pages=5
+
+=== Earlier intermediate run: stage2-durable ===
+PASS seeds=8 edits=2160 ordered_queries=288 durable reopens=80
+PASS 4 identity mismatches, 12 write/commit faults, 20 cancellation positions, stale same revision, process death rollback, CRC and semantic bound corruption, missing page
+N=1000 logical_bytes=573440 sqlite_bytes=606208 observed_peak_files=606208 build_ms=2.667 audit_reopen_ms=0.826 local_commit_ms=9.940 local_page_writes=10
+N=10000 logical_bytes=4702208 sqlite_bytes=4861952 observed_peak_files=4861952 build_ms=15.242 audit_reopen_ms=9.814 local_commit_ms=14.509 local_page_writes=12
+N=100000 logical_bytes=45514752 sqlite_bytes=46952448 observed_peak_files=46952448 build_ms=133.367 audit_reopen_ms=104.042 local_commit_ms=31.418 local_page_writes=12
+
+=== Earlier intermediate run: stage3-global ===
+PASS seeds=8 local_edits=800 ordered_group_queries=1680 reopens=80
+PASS overflow/cancellation atomicity, 10 failed writes/commits, 20 cancelled edits, stale edit, wrong old bounds, CRC corruption and rebuild
+N=1000 groups=2000 native_bytes=376832 sqlite_bytes=401408 observed_peak=438856 build_ms=3.507 reopen_ms=1.379 edit_pages=3
+N=10000 groups=20000 native_bytes=3293184 sqlite_bytes=3411968 observed_peak=3453520 build_ms=19.045 reopen_ms=17.767 edit_pages=3
+N=100000 groups=200000 native_bytes=32292864 sqlite_bytes=33316864 observed_peak=33362520 build_ms=185.557 reopen_ms=194.128 edit_pages=5
+
+Earlier full sanitizer run (before ordinal-total hardening): source 12 seeds/1200 ranges/70613 packets/459270 vertices, faults and SQLite fixture; global 8 seeds/800 edits/1680 queries/80 reopens and faults; durable 8 seeds/2160 edits/288 queries/80 reopens and faults. All exited 0. Final repeat: durable output above; other two not counted.

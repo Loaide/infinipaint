@@ -19,3 +19,15 @@ Pre-M01 update: repository identity is verified and M00.5 compilation repair acc
 ## Approved M04 graphics backend — reference tablet
 
 The owner selects native Vulkan with compact instancing on SM-X626B, superseding ADR-006's provisional experiment there. M04.3 production execution work is authorized. Keep GLES2/v1 as the correctness reference, v1 storage and ADR-013 unchanged. Selection does not approve a fidelity waiver, a production cutover, other devices or a production index. See the [selection evidence and limits](../reports/M04_BACKEND_GATE.md).
+
+## Approved M04 production ink display policy — 2026-11-28
+
+Owner explicitly approved spline reconstruction (including the canonical One-Euro filtering stage) as the production rendering mode. Raw, One-Euro-only and comparison display modes remain development diagnostics; retain the resident v1 renderer as an independent correctness reference. Do not silently substitute spline for another diagnostic mode. This resolves the Stage A mode-selection review, not Android acceptance, certification of LOD, or approval to ship the paged build before Stage C. The opt-in `-PipPagedStageA=true` build flag remains in force until actual acceptance. No canonical recipe, brush parameter or SQLite schema changes. Subsequent native Vulkan selection remains unchanged.
+
+## Stage B ordered composition experiment — not approved for production
+
+Bounded ordered paint-order ranges with terminal-only private transient FBO presentation are being evaluated under existing M04 proposal. No new approval or change to canonical/spline policy, limits, or native Vulkan selection. Strict extension-free default-FBO reference differs on a curved test; retain exact oracle, keep experimental compositor behind host diagnostic flag, no production switch until parity/lifecycle/resource gates pass. See [review](../reports/M04_PACKAGE1_STAGE_B_ORDERED_REVIEW.md).
+
+## Stage B ordered integration review update (experimental, not accepted)
+
+Supersedes the preceding diagnostic-only restriction *for the opt-in candidate*, not the default build or owner acceptance. Strict host fallback discrepancy resolved using original default framebuffer rasterization in bounded strips with private save/restore and terminal-only exact-camera attachment presentation. No raster reprojection, geometry simplification, changed fidelity tolerances or canonical format. Charge both attachments to the existing 32 MiB coverage lane within unchanged WorkingSet 3R ceiling; when overlap cannot fit, retire only for current ticket and display legal held vector frame or explicit loading. Exact-camera completed attachment is temporary composition output, not navigation cache. Full-size overlap, latency and dense editing limitations in [review](../reports/M04_PACKAGE1_STAGE_B_INTEGRATION_REVIEW.md). Owner-approved production One-Euro + spline and future Vulkan/LOD/residency gates remain unchanged. New implementation choices require review before default cutover.

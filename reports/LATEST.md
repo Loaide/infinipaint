@@ -1,3 +1,65 @@
+# M04 Package 1 — Stage B isolated Android test candidate (NOT ACCEPTED)
+
+[Report](M04_PACKAGE1_STAGE_B_ANDROID_CANDIDATE.md) · [actual logs](M04_PACKAGE1_STAGE_B_ANDROID_HOST_RESULTS.txt) · [isolated Android verification](../docs/M04_STAGE_B_ANDROID_TEST.md). Host improvements verified, Android uncompiled. Stage B open; no normal-app replacement/merge.
+
+# M04 Package 1 — Stage B ordered integration review (NOT ACCEPTED)
+
+[Implementation, evidence and remaining gates](M04_PACKAGE1_STAGE_B_INTEGRATION_REVIEW.md) · [Actual logs](M04_PACKAGE1_STAGE_B_INTEGRATION_HOST_RESULTS.txt). Strict fallback pixel issue resolved, opt-in production overflow integrated and host verified. Stage B not fully closed; no Android build/install/merge.
+
+# M04 Package 1 — Stage B ordered rendering review (NOT ACCEPTED)
+
+[Implementation and failed/open gates](M04_PACKAGE1_STAGE_B_ORDERED_REVIEW.md) · [Actual host logs](M04_PACKAGE1_STAGE_B_ORDERED_HOST_RESULTS.txt). Ordered diagnostic path exceeds 8 MiB, strict fallback curved reference failure prevents cutover. Stage B remains open; no Android build/install/merge.
+
+# M04 Package 1 — Stage B hardening review (NOT ACCEPTED)
+
+[Implementation and remaining gates](M04_PACKAGE1_STAGE_B_HARDENING_REVIEW.md) · [Host outputs and exit results](M04_PACKAGE1_STAGE_B_HARDENING_HOST_RESULTS.txt). Stage B still open; no Android build/install/merge. Approved spline policy unchanged.
+
+# M04 Package 1 — Stage B reiteration review (NOT ACCEPTED)
+
+[Implementation, actual measurements and remaining gates](M04_PACKAGE1_STAGE_B_REITERATION_REVIEW.md) · [Host logs and exit results](M04_PACKAGE1_STAGE_B_REITERATION_HOST_RESULTS.txt). No Android build, install or merge. Stage B remains open.
+
+# M04 Package 1 — Stage B hardening review (NOT ACCEPTED)
+
+[Implementation, owner mode policy, test boundaries and remaining gates](M04_PACKAGE1_STAGE_B_REVIEW.md) · [Actual host results](M04_PACKAGE1_STAGE_B_HOST_RESULTS.txt). Cumulative review candidate; no Android build or installation/merge.
+
+# M04 Package 1 — Stage A integrated review
+
+[Implementation and boundaries](M04_PACKAGE1_STAGE_A_REVIEW.md) · [Host output](M04_PACKAGE1_STAGE_A_HOST_RESULTS.txt). Opt-in app source cutover and connected host evidence; default path unchanged, no Android build/device acceptance, no Package 1 closure.
+
+## M04 Package 1 — coverage and eraser review (NOT ACCEPTED)
+
+[Implementation and remaining gates](M04_PACKAGE1_COVERAGE_ERASER_REVIEW.md) · [Host results](M04_PACKAGE1_COVERAGE_ERASER_HOST_RESULTS.txt). No production activation or pen/frame-loop cutover, no installation.
+
+## M04 Package 1 — paged publication review (NOT ACCEPTED)
+
+[Scope and continuation](./M04_PACKAGE1_PAGED_PUBLICATION_REVIEW.md); [host results](./M04_PACKAGE1_PAGED_PUBLICATION_HOST_RESULTS.txt). Production Android path not switched.
+
+## M04 Package 1 local canonical edit streaming — REVIEW ONLY / OPEN
+
+Host bounded complete viewport continuation and local canonical Writer-to-derived index publication pass exact references, rollback, randomized edits and overflow recovery; actual EditorStore editable model/GL publication remains resident and unconnected. Android build/instrumentation unrun. No install/merge.  [Scope, results and remaining gates](M04_PACKAGE1_EDIT_STREAMING_REVIEW.md).
+
+# M04 Package 1 complete viewport continuation — REVIEW ONLY / OPEN
+
+4,152 exact packets, aggregate capacity and late cancellation/fault recovery; both real Mesa paths and JNI sanitizers passed. Production activation and edit lifecycle still resident; no installation. [Review and remaining gates](M04_PACKAGE1_CONTINUATION_REVIEW.md).
+
+# M04 Package 1 streaming bridge and compressed capacity — REVIEW ONLY / OPEN
+
+[Implementation, limitations and continuation](M04_PACKAGE1_STREAMING_REVIEW.md) · [host logs](M04_PACKAGE1_STREAMING_HOST_RESULTS.txt). Two-group synthetic 1M capacity and nonresident JNI-to-v1 host RGBA parity passed. Actual paged editable Android lifecycle and publication remain incomplete; no installation or acceptance.
+
+---
+
+# M04 Package 1 capacity and durable backing — REVIEW ONLY / OPEN
+
+[Actual implementation and remaining gates](M04_PACKAGE1_CAPACITY.md) · [final host outputs](M04_PACKAGE1_CAPACITY_HOST_RESULTS.txt). Sparse synthetic million-stroke catalog passed; dense two-group capacity failed safely; production Android nonresident pipeline incomplete. No installation or acceptance.
+
+---
+
+# M04 Package 1 reconstruction — REVIEW ONLY, closure FAIL
+
+[Scope, blockers and handoff](M04_PACKAGE1_RECOVERY.md) · [actual host output](M04_PACKAGE1_RECOVERY_HOST_RESULTS.txt). Do not install as accepted Package 1.
+
+---
+
 # M04 span access and localized compaction — host candidate, Package 1 incomplete
 
 [Implementation, measured results and explicit remaining requirements](M04_SPAN_STREAMING.md) · [Host evidence](M04_SPAN_STREAMING_HOST_RESULTS.txt). Actual per-record span page retrieval and resident vertex cuts plus localized coarse spatial compaction. Android pending; no claim of full global span streaming, independent canonical loading, bounded mesh residency or performance acceptance.

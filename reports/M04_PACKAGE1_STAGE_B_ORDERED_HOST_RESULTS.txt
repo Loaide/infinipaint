@@ -1,0 +1,325 @@
+Stage B ordered rendering review — raw host logs, including FAIL and interrupted iterations. 2026-11-28. No Android execution.
+
+===== ordered.log: initial per-hit ordered catalog, 1K then 50K timed out =====
+PASS ordered n=1000 groups=2000 credit=8192 pages=1 ms=27.848 scratch=991384
+PASS ordered n=1000 groups=2000 credit=127 pages=16 ms=460.506 scratch=991384
+PASS cancelled range unchanged, retry, stale generation, empty coverage
+
+
+===== ordered2.log: revised catalog ordered 1000 and 50000 =====
+PASS ordered n=1000 groups=2000 credit=8192 pages=1 ms=0.725 scratch=1114112
+PASS ordered n=1000 groups=2000 credit=127 pages=16 ms=6.970 scratch=1114112
+PASS cancelled range unchanged, retry, stale generation, empty coverage
+PASS ordered n=50000 groups=100000 credit=8192 pages=13 ms=1160.916 scratch=1114112
+PASS cancelled range unchanged, retry, stale generation, empty coverage
+EXIT=0
+
+
+===== ordered_regression.log: revised catalog ordered 100000; 64; faults =====
+PASS ordered n=100000 groups=200000 credit=8192 pages=25 ms=5673.433 scratch=1124992
+PASS cancelled range unchanged, retry, stale generation, empty coverage
+PASS seeds=64 local_edits=6400 ordered_group_queries=13440 reopens=640
+PASS overflow/cancellation atomicity, 10 failed writes/commits, 20 cancelled edits, stale edit, wrong old bounds, truncated old coverage, CRC corruption and rebuild
+EXIT=0
+
+
+===== sqlite.log: initial ordered visitor: strict run_m04_span_sqlite_host.sh =====
+PASS bounded linked read-ahead: 257 shuffled IDs, page boundaries, inline and long chunk fallback, warm parity, cancellation, extra/missing chunk, wrong digest and broken link rejected before derived mutation
+PASS bounded point read: inline 1/128 samples, strict 129 fallback, extra/missing chunk, corrupt digest and broken neighbor rejected after activation; exact recovery
+PASS actual DocumentDatabase + host SQLite: rollback, reservation, append, idempotent retry, multi-row remove/replace, geometry identity restore, durable reopen, Clear stale/rebuild, 64 randomized exact edit comparisons, >256-group edit overflow + canonical recovery, selected document preserved
+PASS native wire lease: pre-commit privacy, read transaction failure, supersession at transaction end, zero retained wire, exact retry
+PASS viewport coordinator: query provenance and collapsed window rejection, 10000 coalesced intents, one pending callback, GL credit backpressure, stale claim, empty view, context supersession, cancel, UUID/revision rejection, canonical edit, rejected post recovery; worker reads=9 failures=4 wakeups=6
+PASS storage-backed eraser: 68 independent whole-record oracle gestures, 41 hits / 27 misses / 292 selected stroke removals, topmost overlap, long span, translated pressure, exact undo and canonical bytes, late cancel, invalid input, bounded work rejection and recovery
+PASS paged native owner + actual Java canonical writer + host SQLite: pending append/undo/redo, ordered saves, grouped remove/undo/redo, late input callback fault, burned ID, Clear/undo, exact canonical bytes and durable reopen
+EXIT=0
+
+
+===== ordered_gl_initial.log: initial ordered 50000, fixture setup failure =====
+verified Stage A coverage path: max_blend=1
+IP_DOC_OPEN: Activation af497660-3cfe-4b26-abf8-b45f19139b19 load
+IP_DOC_OPEN: Activation af497660-3cfe-4b26-abf8-b45f19139b19 reserve
+IP_DOC_OPEN: Activation af497660-3cfe-4b26-abf8-b45f19139b19 stage
+IP_DOC_OPEN: Activation af497660-3cfe-4b26-abf8-b45f19139b19 select
+IP_DOC_OPEN: Activation af497660-3cfe-4b26-abf8-b45f19139b19 publish
+Exception in thread "main" java.lang.AssertionError: ordered no resident meshes
+	at com.infinipaint.storage.StageAHostTest.check(StageAHostTest.java:14)
+	at com.infinipaint.storage.StageBHostTest.orderedDense(StageBHostTest.java:220)
+	at com.infinipaint.storage.StageBHostTest.main(StageBHostTest.java:251)
+EXIT=1
+
+
+===== ordered_gl2.log: corrected ordered 50000, both modes =====
+verified Stage A coverage path: max_blend=1
+IP_DOC_OPEN: Activation 0b22a812-a3cb-466f-9330-8602d7e4c3db load
+IP_DOC_OPEN: Activation 0b22a812-a3cb-466f-9330-8602d7e4c3db reserve
+IP_DOC_OPEN: Activation 0b22a812-a3cb-466f-9330-8602d7e4c3db stage
+IP_DOC_OPEN: Activation 0b22a812-a3cb-466f-9330-8602d7e4c3db select
+IP_DOC_OPEN: Activation 0b22a812-a3cb-466f-9330-8602d7e4c3db publish
+PASS ordered complete dense n=50000 pages=391 vertex_bytes=10800000 attachment_bytes=32768 ms=3949
+Warning: extension 'GL_EXT_blend_minmax' cannot be disabled
+verified Stage A coverage path: max_blend=0
+IP_DOC_OPEN: Activation a03d22ec-2cff-4c75-98c8-94a7e3b8d80e load
+IP_DOC_OPEN: Activation a03d22ec-2cff-4c75-98c8-94a7e3b8d80e reserve
+IP_DOC_OPEN: Activation a03d22ec-2cff-4c75-98c8-94a7e3b8d80e stage
+IP_DOC_OPEN: Activation a03d22ec-2cff-4c75-98c8-94a7e3b8d80e select
+IP_DOC_OPEN: Activation a03d22ec-2cff-4c75-98c8-94a7e3b8d80e publish
+PASS ordered complete dense n=50000 pages=391 vertex_bytes=10800000 attachment_bytes=49152 ms=6415
+EXIT=0
+
+
+===== ordered_split.log: initial split fixture DB count failure =====
+verified Stage A coverage path: max_blend=1
+Exception in thread "main" android.database.sqlite.SQLiteException: Incomplete document change
+	at com.infinipaint.storage.DocumentDatabase.commit(DocumentDatabase.java:353)
+	at com.infinipaint.storage.DocumentDatabase.commit(DocumentDatabase.java:326)
+	at com.infinipaint.storage.StageBHostTest.seedOrderedSplit(StageBHostTest.java:241)
+	at com.infinipaint.storage.StageBHostTest.orderedSplit(StageBHostTest.java:257)
+	at com.infinipaint.storage.StageBHostTest.main(StageBHostTest.java:287)
+EXIT=1
+
+
+===== ordered_split2.log: depth16 split, two-mode strict reference =====
+verified Stage A coverage path: max_blend=1
+IP_DOC_OPEN: Activation cfb8f79d-2275-4d44-b6a4-7d2dea6bcba5 load
+IP_DOC_OPEN: Activation cfb8f79d-2275-4d44-b6a4-7d2dea6bcba5 reserve
+IP_DOC_OPEN: Activation cfb8f79d-2275-4d44-b6a4-7d2dea6bcba5 stage
+IP_DOC_OPEN: Activation cfb8f79d-2275-4d44-b6a4-7d2dea6bcba5 select
+IP_DOC_OPEN: Activation cfb8f79d-2275-4d44-b6a4-7d2dea6bcba5 publish
+PASS ordered split translucent curved strokes, shuffled paint order, variable pressure, translated geometry: 4 exact frames, 272 pages
+Warning: extension 'GL_EXT_blend_minmax' cannot be disabled
+verified Stage A coverage path: max_blend=0
+IP_DOC_OPEN: Activation 0f0d7322-bcbe-4edd-bb15-964bbdccbb16 load
+IP_DOC_OPEN: Activation 0f0d7322-bcbe-4edd-bb15-964bbdccbb16 reserve
+IP_DOC_OPEN: Activation 0f0d7322-bcbe-4edd-bb15-964bbdccbb16 stage
+IP_DOC_OPEN: Activation 0f0d7322-bcbe-4edd-bb15-964bbdccbb16 select
+IP_DOC_OPEN: Activation 0f0d7322-bcbe-4edd-bb15-964bbdccbb16 publish
+Exception in thread "main" java.lang.AssertionError: split whole stroke coverage view 1 differences=4 max=4
+	at com.infinipaint.storage.StageAHostTest.check(StageAHostTest.java:14)
+	at com.infinipaint.storage.StageAHostTest.equal(StageAHostTest.java:15)
+	at com.infinipaint.storage.StageBHostTest.orderedSplit(StageBHostTest.java:268)
+	at com.infinipaint.storage.StageBHostTest.main(StageBHostTest.java:287)
+EXIT=1
+
+
+===== ordered_split_stencil.log: stencil rank experiment, fallback =====
+Warning: extension 'GL_EXT_blend_minmax' cannot be disabled
+verified Stage A coverage path: max_blend=0
+IP_DOC_OPEN: Activation 3933fda0-247f-46ed-b7f1-18483dcf5436 load
+IP_DOC_OPEN: Activation 3933fda0-247f-46ed-b7f1-18483dcf5436 reserve
+IP_DOC_OPEN: Activation 3933fda0-247f-46ed-b7f1-18483dcf5436 stage
+IP_DOC_OPEN: Activation 3933fda0-247f-46ed-b7f1-18483dcf5436 select
+IP_DOC_OPEN: Activation 3933fda0-247f-46ed-b7f1-18483dcf5436 publish
+Exception in thread "main" java.lang.AssertionError: split whole stroke coverage view 1 differences=4 max=4
+	at com.infinipaint.storage.StageAHostTest.check(StageAHostTest.java:14)
+	at com.infinipaint.storage.StageAHostTest.equal(StageAHostTest.java:15)
+	at com.infinipaint.storage.StageBHostTest.orderedSplit(StageBHostTest.java:268)
+	at com.infinipaint.storage.StageBHostTest.main(StageBHostTest.java:287)
+EXIT=1
+
+
+===== ordered_split_regular.log: stencil + complete normal oracle, fallback =====
+Warning: extension 'GL_EXT_blend_minmax' cannot be disabled
+verified Stage A coverage path: max_blend=0
+IP_DOC_OPEN: Activation e0246a6b-901d-4562-8fec-841f7770aa96 load
+IP_DOC_OPEN: Activation e0246a6b-901d-4562-8fec-841f7770aa96 reserve
+IP_DOC_OPEN: Activation e0246a6b-901d-4562-8fec-841f7770aa96 stage
+IP_DOC_OPEN: Activation e0246a6b-901d-4562-8fec-841f7770aa96 select
+IP_DOC_OPEN: Activation e0246a6b-901d-4562-8fec-841f7770aa96 publish
+DIFF pixel=121,0 channel=1 oracle=98 actual=99
+DIFF pixel=74,50 channel=0 oracle=71 actual=75
+DIFF pixel=74,50 channel=1 oracle=83 actual=84
+DIFF pixel=74,50 channel=2 oracle=76 actual=78
+Exception in thread "main" java.lang.AssertionError: split whole stroke coverage view 1 differences=4 max=4
+	at com.infinipaint.storage.StageAHostTest.check(StageAHostTest.java:14)
+	at com.infinipaint.storage.StageAHostTest.equal(StageAHostTest.java:15)
+	at com.infinipaint.storage.StageBHostTest.orderedSplit(StageBHostTest.java:273)
+	at com.infinipaint.storage.StageBHostTest.main(StageBHostTest.java:292)
+EXIT=1
+
+
+===== ordered_split_scissor.log: no piece scissor trial, fallback =====
+Warning: extension 'GL_EXT_blend_minmax' cannot be disabled
+verified Stage A coverage path: max_blend=0
+IP_DOC_OPEN: Activation ba7b42c9-979b-40e9-8125-177c3a4ba182 load
+IP_DOC_OPEN: Activation ba7b42c9-979b-40e9-8125-177c3a4ba182 reserve
+IP_DOC_OPEN: Activation ba7b42c9-979b-40e9-8125-177c3a4ba182 stage
+IP_DOC_OPEN: Activation ba7b42c9-979b-40e9-8125-177c3a4ba182 select
+IP_DOC_OPEN: Activation ba7b42c9-979b-40e9-8125-177c3a4ba182 publish
+DIFF pixel=121,0 channel=1 oracle=98 actual=99
+DIFF pixel=74,50 channel=0 oracle=71 actual=75
+DIFF pixel=74,50 channel=1 oracle=83 actual=84
+DIFF pixel=74,50 channel=2 oracle=76 actual=78
+Exception in thread "main" java.lang.AssertionError: split whole stroke coverage view 1 differences=4 max=4
+	at com.infinipaint.storage.StageAHostTest.check(StageAHostTest.java:14)
+	at com.infinipaint.storage.StageAHostTest.equal(StageAHostTest.java:15)
+	at com.infinipaint.storage.StageBHostTest.orderedSplit(StageBHostTest.java:273)
+	at com.infinipaint.storage.StageBHostTest.main(StageBHostTest.java:292)
+EXIT=1
+
+
+===== ordered_split_whole.log: whole-stroke FBO isolation, fallback =====
+Warning: extension 'GL_EXT_blend_minmax' cannot be disabled
+verified Stage A coverage path: max_blend=0
+IP_DOC_OPEN: Activation b99d14b6-621b-42cc-b532-fc827e01e622 load
+IP_DOC_OPEN: Activation b99d14b6-621b-42cc-b532-fc827e01e622 reserve
+IP_DOC_OPEN: Activation b99d14b6-621b-42cc-b532-fc827e01e622 stage
+IP_DOC_OPEN: Activation b99d14b6-621b-42cc-b532-fc827e01e622 select
+IP_DOC_OPEN: Activation b99d14b6-621b-42cc-b532-fc827e01e622 publish
+Exception in thread "main" java.lang.AssertionError: whole FBO vs regular view 1 differences=4 max=4
+	at com.infinipaint.storage.StageAHostTest.check(StageAHostTest.java:14)
+	at com.infinipaint.storage.StageAHostTest.equal(StageAHostTest.java:15)
+	at com.infinipaint.storage.StageBHostTest.orderedSplit(StageBHostTest.java:271)
+	at com.infinipaint.storage.StageBHostTest.main(StageBHostTest.java:298)
+EXIT=1
+
+
+===== ordered_split_flip.log: rejected Y orientation trial, fallback =====
+Warning: extension 'GL_EXT_blend_minmax' cannot be disabled
+verified Stage A coverage path: max_blend=0
+IP_DOC_OPEN: Activation 0809f78a-d644-4fb6-b51a-421adbf9da57 load
+IP_DOC_OPEN: Activation 0809f78a-d644-4fb6-b51a-421adbf9da57 reserve
+IP_DOC_OPEN: Activation 0809f78a-d644-4fb6-b51a-421adbf9da57 stage
+IP_DOC_OPEN: Activation 0809f78a-d644-4fb6-b51a-421adbf9da57 select
+IP_DOC_OPEN: Activation 0809f78a-d644-4fb6-b51a-421adbf9da57 publish
+Exception in thread "main" java.lang.AssertionError: whole FBO vs regular view 1 differences=1 max=1
+	at com.infinipaint.storage.StageAHostTest.check(StageAHostTest.java:14)
+	at com.infinipaint.storage.StageAHostTest.equal(StageAHostTest.java:15)
+	at com.infinipaint.storage.StageBHostTest.orderedSplit(StageBHostTest.java:271)
+	at com.infinipaint.storage.StageBHostTest.main(StageBHostTest.java:298)
+EXIT=1
+
+
+===== ordered_wire_sql.log: strict SQL after range lease implementation =====
+PASS bounded linked read-ahead: 257 shuffled IDs, page boundaries, inline and long chunk fallback, warm parity, cancellation, extra/missing chunk, wrong digest and broken link rejected before derived mutation
+PASS bounded point read: inline 1/128 samples, strict 129 fallback, extra/missing chunk, corrupt digest and broken neighbor rejected after activation; exact recovery
+PASS actual DocumentDatabase + host SQLite: rollback, reservation, append, idempotent retry, multi-row remove/replace, geometry identity restore, durable reopen, Clear stale/rebuild, 64 randomized exact edit comparisons, >256-group edit overflow + canonical recovery, selected document preserved
+PASS native wire lease: pre-commit privacy, read transaction failure, supersession at transaction end, zero retained wire, exact retry
+PASS viewport coordinator: query provenance and collapsed window rejection, 10000 coalesced intents, one pending callback, GL credit backpressure, stale claim, empty view, context supersession, cancel, UUID/revision rejection, canonical edit, rejected post recovery; worker reads=9 failures=4 wakeups=6
+PASS storage-backed eraser: 68 independent whole-record oracle gestures, 41 hits / 27 misses / 292 selected stroke removals, topmost overlap, long span, translated pressure, exact undo and canonical bytes, late cancel, invalid input, bounded work rejection and recovery
+PASS paged native owner + actual Java canonical writer + host SQLite: pending append/undo/redo, ordered saves, grouped remove/undo/redo, late input callback fault, burned ID, Clear/undo, exact canonical bytes and durable reopen
+EXIT=0
+
+
+===== ordered_wire_sql2.log: strict SQL with range lease fault tests =====
+PASS bounded linked read-ahead: 257 shuffled IDs, page boundaries, inline and long chunk fallback, warm parity, cancellation, extra/missing chunk, wrong digest and broken link rejected before derived mutation
+PASS bounded point read: inline 1/128 samples, strict 129 fallback, extra/missing chunk, corrupt digest and broken neighbor rejected after activation; exact recovery
+PASS actual DocumentDatabase + host SQLite: rollback, reservation, append, idempotent retry, multi-row remove/replace, geometry identity restore, durable reopen, Clear stale/rebuild, 64 randomized exact edit comparisons, >256-group edit overflow + canonical recovery, selected document preserved
+PASS native wire lease: pre-commit privacy, read transaction failure, supersession at transaction end, zero retained wire, exact retry
+PASS ordered native range lease: 2 pages, 1926 vertices, pinned per-page transaction, GL credit, terminal-only commit, late read fault, cancel and restart
+PASS viewport coordinator: query provenance and collapsed window rejection, 10000 coalesced intents, one pending callback, GL credit backpressure, stale claim, empty view, context supersession, cancel, UUID/revision rejection, canonical edit, rejected post recovery; worker reads=9 failures=4 wakeups=6
+PASS storage-backed eraser: 68 independent whole-record oracle gestures, 41 hits / 27 misses / 292 selected stroke removals, topmost overlap, long span, translated pressure, exact undo and canonical bytes, late cancel, invalid input, bounded work rejection and recovery
+PASS paged native owner + actual Java canonical writer + host SQLite: pending append/undo/redo, ordered saves, grouped remove/undo/redo, late input callback fault, burned ID, Clear/undo, exact canonical bytes and durable reopen
+EXIT=0
+
+
+===== exchange_regression.log: strict viewport exchange =====
+PASS viewport allocator: exact capacity, refusal, retained capacity, move/swap, 64 concurrent admission races, zero outstanding bytes
+PASS viewport coverage: 50000 independent containment cases (4334 inside / 45666 outside), boundary, identity, zoom, resize and collapsed window rejection
+PASS prefetched proof: reuse only after commit, refresh guard, obsolete candidate retirement, revision/context invalidation
+PASS viewport exchange: 500 concurrent supersession/cancellation barriers, v1 prefix rejection, forged stamp, credit, empty commit, duplicate commit rejection, explicit cancellation
+EXIT=0
+
+
+===== ordered_split_final.log: final original shader depth16 split, same-attachment and strict default reference =====
+verified Stage A coverage path: max_blend=1
+IP_DOC_OPEN: Activation 7cc67c20-19ec-475a-b05c-52327335a04e load
+IP_DOC_OPEN: Activation 7cc67c20-19ec-475a-b05c-52327335a04e reserve
+IP_DOC_OPEN: Activation 7cc67c20-19ec-475a-b05c-52327335a04e stage
+IP_DOC_OPEN: Activation 7cc67c20-19ec-475a-b05c-52327335a04e select
+IP_DOC_OPEN: Activation 7cc67c20-19ec-475a-b05c-52327335a04e publish
+PASS ordered split vs whole FBO, translucent curved strokes, shuffled paint order, variable pressure, translated geometry: 4 exact frames, 272 pages
+Warning: extension 'GL_EXT_blend_minmax' cannot be disabled
+verified Stage A coverage path: max_blend=0
+IP_DOC_OPEN: Activation 28bba1f5-6347-4f72-8129-39f82deadfe9 load
+IP_DOC_OPEN: Activation 28bba1f5-6347-4f72-8129-39f82deadfe9 reserve
+IP_DOC_OPEN: Activation 28bba1f5-6347-4f72-8129-39f82deadfe9 stage
+IP_DOC_OPEN: Activation 28bba1f5-6347-4f72-8129-39f82deadfe9 select
+IP_DOC_OPEN: Activation 28bba1f5-6347-4f72-8129-39f82deadfe9 publish
+FAIL whole FBO vs resident view 1 differences=4 max=4
+DIFF pixel=121,0 channel=1 oracle=98 actual=99
+DIFF pixel=74,50 channel=0 oracle=71 actual=75
+DIFF pixel=74,50 channel=1 oracle=83 actual=84
+DIFF pixel=74,50 channel=2 oracle=76 actual=78
+PASS ordered split vs whole FBO, translucent curved strokes, shuffled paint order, variable pressure, translated geometry: 4 exact frames, 272 pages
+Exception in thread "main" java.lang.AssertionError: exact resident reference required: 1 FBO mismatch views
+	at com.infinipaint.storage.StageAHostTest.check(StageAHostTest.java:14)
+	at com.infinipaint.storage.StageBHostTest.orderedSplit(StageBHostTest.java:321)
+	at com.infinipaint.storage.StageBHostTest.main(StageBHostTest.java:337)
+EXIT=1
+
+
+===== ordered_exchange100k.log: final 100000 real range uploads, both modes =====
+verified Stage A coverage path: max_blend=1
+IP_DOC_OPEN: Activation f40e1291-a29b-40c0-9eb7-88e21b71af93 load
+IP_DOC_OPEN: Activation f40e1291-a29b-40c0-9eb7-88e21b71af93 reserve
+IP_DOC_OPEN: Activation f40e1291-a29b-40c0-9eb7-88e21b71af93 stage
+IP_DOC_OPEN: Activation f40e1291-a29b-40c0-9eb7-88e21b71af93 select
+IP_DOC_OPEN: Activation f40e1291-a29b-40c0-9eb7-88e21b71af93 publish
+PASS ordered GL exchange n=100000 pages=782 total_vertex_bytes=21600000 peak_range_GPU=27648 attachment_bytes=32768 ms=10990
+Warning: extension 'GL_EXT_blend_minmax' cannot be disabled
+verified Stage A coverage path: max_blend=0
+IP_DOC_OPEN: Activation 63805d4a-9d92-4101-9429-55b7fed4a330 load
+IP_DOC_OPEN: Activation 63805d4a-9d92-4101-9429-55b7fed4a330 reserve
+IP_DOC_OPEN: Activation 63805d4a-9d92-4101-9429-55b7fed4a330 stage
+IP_DOC_OPEN: Activation 63805d4a-9d92-4101-9429-55b7fed4a330 select
+IP_DOC_OPEN: Activation 63805d4a-9d92-4101-9429-55b7fed4a330 publish
+PASS ordered GL exchange n=100000 pages=782 total_vertex_bytes=21600000 peak_range_GPU=27648 attachment_bytes=49152 ms=16099
+EXIT=0
+
+
+===== ordered_sql_sanitizer.log: IP_SPAN_SANITIZE=1 sh diagnostics/run_m04_span_sqlite_host.sh =====
+PASS bounded linked read-ahead: 257 shuffled IDs, page boundaries, inline and long chunk fallback, warm parity, cancellation, extra/missing chunk, wrong digest and broken link rejected before derived mutation
+PASS bounded point read: inline 1/128 samples, strict 129 fallback, extra/missing chunk, corrupt digest and broken neighbor rejected after activation; exact recovery
+PASS actual DocumentDatabase + host SQLite: rollback, reservation, append, idempotent retry, multi-row remove/replace, geometry identity restore, durable reopen, Clear stale/rebuild, 64 randomized exact edit comparisons, >256-group edit overflow + canonical recovery, selected document preserved
+PASS native wire lease: pre-commit privacy, read transaction failure, supersession at transaction end, zero retained wire, exact retry
+PASS ordered native range lease: 2 pages, 1926 vertices, pinned per-page transaction, GL credit, terminal-only commit, late read fault, cancel and restart
+PASS viewport coordinator: query provenance and collapsed window rejection, 10000 coalesced intents, one pending callback, GL credit backpressure, stale claim, empty view, context supersession, cancel, UUID/revision rejection, canonical edit, rejected post recovery; worker reads=9 failures=4 wakeups=6
+PASS storage-backed eraser: 68 independent whole-record oracle gestures, 41 hits / 27 misses / 292 selected stroke removals, topmost overlap, long span, translated pressure, exact undo and canonical bytes, late cancel, invalid input, bounded work rejection and recovery
+PASS paged native owner + actual Java canonical writer + host SQLite: pending append/undo/redo, ordered saves, grouped remove/undo/redo, late input callback fault, burned ID, Clear/undo, exact canonical bytes and durable reopen
+EXIT=0
+
+
+===== exchange_sanitizer.log: CXX=clang++ IP_CXXFLAGS sanitizer run_m04_viewport_exchange.sh =====
+PASS viewport allocator: exact capacity, refusal, retained capacity, move/swap, 64 concurrent admission races, zero outstanding bytes
+PASS viewport coverage: 50000 independent containment cases (4334 inside / 45666 outside), boundary, identity, zoom, resize and collapsed window rejection
+PASS prefetched proof: reuse only after commit, refresh guard, obsolete candidate retirement, revision/context invalidation
+PASS viewport exchange: 500 concurrent supersession/cancellation barriers, v1 prefix rejection, forged stamp, credit, empty commit, duplicate commit rejection, explicit cancellation
+EXIT=0
+
+
+===== stage_a_regression.log: final unchanged Stage A path and EditorStore scheduling =====
+verified Stage A coverage path: max_blend=1
+verified Stage A coverage path: max_blend=1
+PASS real production JNI pen -> paged owner -> SQLite -> coordinator -> GL: pending append parity, nonblocking pen during pinned read, live/cancel, undo/redo/Clear/eraser, coverage hold, failed switch, context recreation, 32-slot admission/backpressure and recovery, exact reopen
+Warning: extension 'GL_EXT_blend_minmax' cannot be disabled
+verified Stage A coverage path: max_blend=0
+verified Stage A coverage path: max_blend=0
+PASS real production JNI pen -> paged owner -> SQLite -> coordinator -> GL: pending append parity, nonblocking pen during pinned read, live/cancel, undo/redo/Clear/eraser, coverage hold, failed switch, context recreation, 32-slot admission/backpressure and recovery, exact reopen
+verified Stage A coverage path: max_blend=1
+IP_DOC_OPEN: 1 accepted selected active=null
+IP_DOC_OPEN: 1 catalog
+IP_DOC_OPEN: 1 flush previous document
+IP_DOC_OPEN: 1 resolve selected
+IP_DOC_OPEN: 1 view target=c5347fbb-599a-4871-8dc3-96a124a7a91f
+IP_DOC_OPEN: 1 activate target=c5347fbb-599a-4871-8dc3-96a124a7a91f
+IP_DOC_OPEN: 1 worker completed target=c5347fbb-599a-4871-8dc3-96a124a7a91f same=false
+IP_DOC_OPEN: 1 activated c5347fbb-599a-4871-8dc3-96a124a7a91f
+IP_DOC_OPEN: 2 accepted create active=c5347fbb-599a-4871-8dc3-96a124a7a91f
+IP_DOC_OPEN: 2 catalog
+IP_DOC_OPEN: 2 flush previous document
+IP_DOC_OPEN: 2 resolve create
+IP_DOC_OPEN: 2 view target=b9dd2938-43fe-4814-a315-a8da87175509
+IP_DOC_OPEN: 2 activate target=b9dd2938-43fe-4814-a315-a8da87175509
+IP_DOC_OPEN: 2 worker completed target=b9dd2938-43fe-4814-a315-a8da87175509 same=false
+IP_DOC_OPEN: 2 activated b9dd2938-43fe-4814-a315-a8da87175509
+IP_DOC_OPEN: 3 accepted next active=b9dd2938-43fe-4814-a315-a8da87175509
+IP_DOC_OPEN: 3 catalog
+IP_DOC_OPEN: 3 flush previous document
+IP_DOC_OPEN: 3 resolve next
+IP_DOC_OPEN: 3 view target=c5347fbb-599a-4871-8dc3-96a124a7a91f
+IP_DOC_OPEN: 3 activate target=c5347fbb-599a-4871-8dc3-96a124a7a91f
+IP_DOC_OPEN: 3 worker completed target=c5347fbb-599a-4871-8dc3-96a124a7a91f same=false
+IP_DOC_OPEN: 3 activated c5347fbb-599a-4871-8dc3-96a124a7a91f
+PASS actual EditorStore scheduling: paged activation, background SQLite saves, undo/redo, camera, document switching, no idle redraw callbacks; frames=22
+EXIT=0
+

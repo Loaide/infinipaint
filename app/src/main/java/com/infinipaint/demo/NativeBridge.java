@@ -24,6 +24,18 @@ public final class NativeBridge {
  public static native void contextCreated();
  public static native void resizeViewport(int width,int height);
  public static native void render(int mode);
+ public static native long[] pagedMetrics();
+ public static native boolean canPreparePaged(long physicalSlice);
+ public static native boolean canActivatePaged(long token,long physicalSlice);
+ public static native long activatePaged(long token,long physicalSlice,double x,double y,double zoom);
+ public static native boolean deactivatePaged(long token);
+ public static native boolean refreshPaged(long token);
+ public static native void collectPaged();
+ public static native long pagedContextGeneration();
+ public static native int pagedFrameFlags();
+ public static native boolean pagedInputReady();
+ public static native boolean pagedDenseNavigation();
+ public static native boolean deferDenseSuffix(long revision,long scene,long context,double x,double y,double zoom,int width,int height);
  static native boolean needsPublicationRetry();
  static native long[] plannerCounters();
  static native void configureSpatialCache(String path);

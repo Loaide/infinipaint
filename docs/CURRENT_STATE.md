@@ -1,3 +1,63 @@
+# M04 Package 1 — Stage C SC-01 targeted graphics correction (NOT ACCEPTED)
+
+Android build/install and all 16 instrumentation tests passed; seeded 40,032 strokes. Initial dense activation crashed in Samsung GL_DrawArrays, symbolized to OrderedFrame::resolve (original line 1338). SC-01 removes all five client-side fullscreen triangles, uses an immutable complete-attribute VBO per EGL context. Strict host guard negative control rejected old host build; corrected build passed both coverage modes, 8 exact split frames, 40K lifecycle and Stage A regression. Samsung device correction remains unverified. Preserve original APK/symbols and existing fixture; isolated upgrade only. [Incident and retest](M04_STAGE_B_ANDROID_TEST.md#stage-c-incident-sc-01--first-dense-activation-native-crash-2026-11-29). [Host results](../reports/M04_STAGE_C_SC01_HOST_RESULTS.txt).
+
+# M04 Package 1 — Stage B isolated Android test candidate (NOT ACCEPTED)
+
+Reverse ordered eraser traversal and byte-derived selection admission (9001 candidates, 4200 actual removals), stable dense suffix undo, coalesced dense camera intent and shared 1 MiB vertex transfer verified on host. Actual 40K ordered production lifecycle and 6000-sample combined upload both modes passed. [Report](../reports/M04_PACKAGE1_STAGE_B_ANDROID_CANDIDATE.md) · [device test procedure](M04_STAGE_B_ANDROID_TEST.md). Stage B open: arbitrary dense-base editing, seamless dense motion, physical memory/latency remain unresolved. Isolated opt-in compile/test candidate only, no normal app replacement or merge.
+
+# M04 Package 1 — Stage B ordered integration review (NOT ACCEPTED)
+
+Exact fallback reference parity restored with bounded default-framebuffer strips; automatic bounded ordered overflow in opt-in application coordinator/frame loop, exact-camera transient attachment, shared logical 32 MiB lane. Actual 40K dense edit lifecycle, 100K range exchange, mixed over-budget and EditorStore host tests passed both coverage modes. No new ceiling or spline policy change. Dense continuity, nonappend latency, full resource evidence and Android acceptance remain. [Review](../reports/M04_PACKAGE1_STAGE_B_INTEGRATION_REVIEW.md). No install/merge.
+
+# M04 Package 1 — Stage B ordered rendering review (NOT ACCEPTED)
+
+Bounded ordered catalog continuation, per-range SQL transaction/native lease, terminal-only range exchange and real diagnostic GLES2 compositor now process geometry beyond 8 MiB. Strict fallback pixel parity fails for curved translucent strokes even in ordinary whole-stroke FBO rendering; production ordered cutover disabled. [Review and exact gates](../reports/M04_PACKAGE1_STAGE_B_ORDERED_REVIEW.md). Prior Stage A opt-in route, canonical SQLite, resource ceilings and owner-approved spline policy unchanged. Stage B open; no install/merge.
+
+# M04 Package 1 — Stage B hardening review (NOT ACCEPTED)
+
+Native complete viewport capacity is derived from actual 8 MiB vertex bytes (38,836 minimum-size packets), with compact draw descriptors and worker-owned immutable native wire, pinned SQL transaction and post-transaction publication. 128-record linked read-ahead, bounded indexed point reads, and adaptive query scratch. Final host evidence and remaining B1–B5 gates in [review](../reports/M04_PACKAGE1_STAGE_B_HARDENING_REVIEW.md). Actual >8 MiB dense requests remain explicit refusals; no false target coverage, no new ceiling, no Android acceptance. Owner-approved spline policy unchanged; opt-in `-PipPagedStageA=true`. No install/merge.
+
+# M04 Package 1 — Stage B reiteration review
+
+Bounded linked SQLite read-ahead, adaptive index audit, exact short inline reconstruction and shared 16 MiB native viewport capacity ledger. Connected sparse 1M cold 27.016 s/warm 15.313 s; actual 1M derived replacement at exact 64 MiB physical host quota passed. Mixed 10K and dense 4100 exact parity, over-limit refusal remains. Stage B open; [report and remaining gates](../reports/M04_PACKAGE1_STAGE_B_REITERATION_REVIEW.md). Opt-in route, no install/merge.
+
+# M04 Package 1 — Stage B hardening review (2026-11-28)
+
+Connected Stage A spline route hardened with guarded prefetch/exact fallback, coverage reuse, logical shared resource reserve and GPU telemetry, larger bounded short-stroke viewport, and source-verified derived replacement/repair. Owner approved production spline with resident and other modes as development references. Default build unchanged until Stage C. [Stage B evidence and remaining gates](../reports/M04_PACKAGE1_STAGE_B_REVIEW.md). No installation, merge, Android or Package 1 acceptance.
+
+# M04 Package 1 — Stage A cutover candidate (2026-11-28)
+
+Actual app source now has explicit opt-in paged spline activation, native accepted-ink handoff, pending append/deletion overlay, canonical writer, viewport scheduler and GL frame path; combined host tests exercise the connected route. Default resident build unchanged; Android uncompiled, not accepted. Stage B shared resource/dense coverage and failure hardening, Stage C device/independent review remain. [Evidence and scope](../reports/M04_PACKAGE1_STAGE_A_REVIEW.md).
+
+## M04 Package 1 coverage and eraser — REVIEW ONLY / OPEN
+
+Host complete-scene provenance/coverage guards and storage-backed eraser selection integrated with the paged owner and canonical Writer. Actual app still resident. Explicit coverage-aware hold/prefetch policy, accepted pen handoff, pending overlays and actual frame loop remain open. [Evidence and remaining gates](../reports/M04_PACKAGE1_COVERAGE_ERASER_REVIEW.md).
+
+## M04 Package 1 paged owner and publication — REVIEW ONLY / OPEN
+
+Host paged canonical owner and asynchronous complete-scene publication pass focused tests; production pen input/activation and frame loop remain resident. Android acceptance unrun. [Scope, evidence and blockers](../reports/M04_PACKAGE1_PAGED_PUBLICATION_REVIEW.md).
+
+## M04 Package 1 local canonical edit streaming — REVIEW ONLY / OPEN
+
+Host bounded complete viewport continuation and local canonical Writer-to-derived index publication pass exact references, rollback, randomized edits and overflow recovery; actual EditorStore editable model/GL publication remains resident and unconnected. Android build/instrumentation unrun. No install/merge.  [Scope, results and remaining gates](../reports/M04_PACKAGE1_EDIT_STREAMING_REVIEW.md).
+
+## M04 Package 1 complete viewport continuation — NOT ACCEPTED
+
+Host complete-batch continuation passes exact packet, aggregate capacity, late failure and both Mesa coverage paths. Paged editable lifecycle and async production publication still incomplete. Android acceptance pending. [Review and remaining gates](../reports/M04_PACKAGE1_CONTINUATION_REVIEW.md).
+
+## M04 Package 1 streaming bridge review — NOT ACCEPTED
+
+[Latest cumulative review](../reports/M04_PACKAGE1_STREAMING_REVIEW.md), base `f7cb48015e21f3e85d7ddb6dc1e82d8fab6b2991`. Synthetic 1M/two-group capacity now passes; JNI nonresident packet-to-GLES host fixture passes exact same-path pixel comparisons. Actual production app still uses resident activation/editing. Android compile/instrumentation and physical representative capacity unverified. Package 1 remains open.
+
+## M04 Package 1 capacity review — NOT ACCEPTED
+
+[Latest capacity and durable backing review](../reports/M04_PACKAGE1_CAPACITY.md) on `f7cb48015e21f3e85d7ddb6dc1e82d8fab6b2991`. Compact derived pages, external packing, bounded audits and private native rollback backing pass sparse synthetic 1M host fixture. Two-group 1M capacity fails safely. Android worker and resident-only activation/renderer dependencies remain open. Native backing experimental, no new approval, no install/merge.
+
+## M04 Package 1 recovery — NOT ACCEPTED
+
+[Review checkpoint](../reports/M04_PACKAGE1_RECOVERY.md) on recovered `f7cb48015e21f3e85d7ddb6dc1e82d8fab6b2991`. Source-only exact materialization and global span catalog/transactional native pages exercised on host. Existing production resident path remains; Android worker, nonresident renderer, immutable overlay, strict physical budget and 1M capacity not closed. No installation or merge approval.
+
 # M04 — Integrated span access and local compaction candidate
 
 Baseline `9db632b4662da8113273d95eb0abca6d901d9156`. [Scope, limitations and host evidence](../reports/M04_SPAN_STREAMING.md): persistent per-record derived span pages, viewport-driven exact resident vertex-range pruning and bounded coarse-tree compaction. Host candidate, Android pending. Package 1 is not complete: global span roots, persistent paired manifest and nonresident viewport retrieval remain open. No new architecture approval or backend change.

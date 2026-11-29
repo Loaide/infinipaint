@@ -1,0 +1,59 @@
+SC-01 targeted graphics regression, 2026-11-29
+Source: original candidate manifest 117/117 verified against full local overlay; GitHub commit metadata verified f7cb48015e21f3e85d7ddb6dc1e82d8fab6b2991, feature/m04-scalable-renderer (manifest branch). Local correction is uncommitted.
+Fresh corrected host build: C++20 -O2 -Wall -Wextra -Wpedantic -Werror, actual Mesa EGL/GLES; Java --release 17 -Xlint:all -Werror; SQLite host shim; build exit 0.
+Strict guard compiled with C++20 -Wall -Wextra -Wpedantic -Werror, LD_PRELOAD, actual GL attribute and binding queries. Prior host binary used as negative control. Both host tests use 128x64 test surface, not physical tablet measurements. The guard checks the stated binding invariant, not all possible driver defects.
+Test process exit 0. Android rebuild/device rerun pending.
+
+verified Stage A coverage path: max_blend=1
+IP_DOC_OPEN: Activation 70ac9c37-daa6-4560-a4a9-66d64e532687 load
+IP_DOC_OPEN: Activation 70ac9c37-daa6-4560-a4a9-66d64e532687 reserve
+IP_DOC_OPEN: Activation 70ac9c37-daa6-4560-a4a9-66d64e532687 stage
+IP_DOC_OPEN: Activation 70ac9c37-daa6-4560-a4a9-66d64e532687 select
+IP_DOC_OPEN: Activation 70ac9c37-daa6-4560-a4a9-66d64e532687 publish
+STAGE_C_VBO_GUARD: client-side vertex array submitted
+PASS baseline rejected by strict VBO guard (exit 86)
+--- mode=1 ordered-split ---
+verified Stage A coverage path: max_blend=1
+IP_DOC_OPEN: Activation 1174431d-3a96-46d5-a1a6-e4ae061e7310 load
+IP_DOC_OPEN: Activation 1174431d-3a96-46d5-a1a6-e4ae061e7310 reserve
+IP_DOC_OPEN: Activation 1174431d-3a96-46d5-a1a6-e4ae061e7310 stage
+IP_DOC_OPEN: Activation 1174431d-3a96-46d5-a1a6-e4ae061e7310 select
+IP_DOC_OPEN: Activation 1174431d-3a96-46d5-a1a6-e4ae061e7310 publish
+PASS ordered split vs whole FBO, translucent curved strokes, shuffled paint order, variable pressure, translated geometry: 4 exact frames, 272 pages
+--- mode=1 ordered-production 40000 ---
+verified Stage A coverage path: max_blend=1
+IP_DOC_OPEN: Activation 27b2d030-412f-4159-82e4-e1fb3085d8f7 load
+IP_DOC_OPEN: Activation 27b2d030-412f-4159-82e4-e1fb3085d8f7 reserve
+IP_DOC_OPEN: Activation 27b2d030-412f-4159-82e4-e1fb3085d8f7 stage
+IP_DOC_OPEN: Activation 27b2d030-412f-4159-82e4-e1fb3085d8f7 select
+IP_DOC_OPEN: Activation 27b2d030-412f-4159-82e4-e1fb3085d8f7 publish
+verified Stage A coverage path: max_blend=1
+PASS actual ordered production n=40000 exact dense pixels, supersession, exact reuse, live preview, visible append, durable recomposition, undo held then exact, context recreate and vector return; ranges=1253 frames=4 aborts=1 transient_peak=65536 elapsed_ms=15984
+--- mode=1 StageAHostTest ---
+verified Stage A coverage path: max_blend=1
+verified Stage A coverage path: max_blend=1
+PASS real production JNI pen -> paged owner -> SQLite -> coordinator -> GL: pending append parity, nonblocking pen during pinned read, live/cancel, undo/redo/Clear/eraser, coverage hold, failed switch, context recreation, 32-slot admission/backpressure and recovery, exact reopen
+--- mode=0 ordered-split ---
+Warning: extension 'GL_EXT_blend_minmax' cannot be disabled
+verified Stage A coverage path: max_blend=0
+IP_DOC_OPEN: Activation 6d92b338-251d-4ff7-80be-9a43ec5ef26b load
+IP_DOC_OPEN: Activation 6d92b338-251d-4ff7-80be-9a43ec5ef26b reserve
+IP_DOC_OPEN: Activation 6d92b338-251d-4ff7-80be-9a43ec5ef26b stage
+IP_DOC_OPEN: Activation 6d92b338-251d-4ff7-80be-9a43ec5ef26b select
+IP_DOC_OPEN: Activation 6d92b338-251d-4ff7-80be-9a43ec5ef26b publish
+PASS ordered split vs whole FBO, translucent curved strokes, shuffled paint order, variable pressure, translated geometry: 4 exact frames, 272 pages
+--- mode=0 ordered-production 40000 ---
+Warning: extension 'GL_EXT_blend_minmax' cannot be disabled
+verified Stage A coverage path: max_blend=0
+IP_DOC_OPEN: Activation 30ceba99-f52f-4cab-92cb-f218e555725a load
+IP_DOC_OPEN: Activation 30ceba99-f52f-4cab-92cb-f218e555725a reserve
+IP_DOC_OPEN: Activation 30ceba99-f52f-4cab-92cb-f218e555725a stage
+IP_DOC_OPEN: Activation 30ceba99-f52f-4cab-92cb-f218e555725a select
+IP_DOC_OPEN: Activation 30ceba99-f52f-4cab-92cb-f218e555725a publish
+verified Stage A coverage path: max_blend=0
+PASS actual ordered production n=40000 exact dense pixels, supersession, exact reuse, live preview, visible append, durable recomposition, undo held then exact, context recreate and vector return; ranges=1253 frames=4 aborts=1 transient_peak=129024 elapsed_ms=44648
+--- mode=0 StageAHostTest ---
+Warning: extension 'GL_EXT_blend_minmax' cannot be disabled
+verified Stage A coverage path: max_blend=0
+verified Stage A coverage path: max_blend=0
+PASS real production JNI pen -> paged owner -> SQLite -> coordinator -> GL: pending append parity, nonblocking pen during pinned read, live/cancel, undo/redo/Clear/eraser, coverage hold, failed switch, context recreation, 32-slot admission/backpressure and recovery, exact reopen

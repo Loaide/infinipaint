@@ -1,5 +1,6 @@
 #include "change_queue.hpp"
 #include <algorithm>
+#include <stdexcept>
 
 namespace engine::document {
 bool ChangeQueue::admitStroke() noexcept {
@@ -74,6 +75,38 @@ Status ChangeQueue::prepare(const Document& doc,std::span<const Touched> touched
     queue_[(head_+count_)%slots]=std::move(g); ++count_;
     if(usingReservation) cancelStroke();
     return Status::Ok;
+}
+Status ChangeQueue::preparePaged(const Uuid& doc,Revision base,Id head,Id tail,size_t size,
+                                  std::span<const ChangedRow> rows,bool appendReservation) {
+    if(base<0 || base==INT64_MAX || (!size?(head||tail):(head<=0||tail<=0)) ||
+       (appendReservation&&(!reservation_||!strokeEnvelope_||rows.size()!=1||!rows[0].present))) return Status::Invalid;
+    if(count_+(reservation_&&!appendReservation)>=slots)return Status::QueueLimit;
+    const auto room=limit_-charged_-(appendReservation?0:reservation_);
+    // Every queued payload pin is charged, even when history pins the same ink.
+    const auto overhead=appendReservation?envelope:sizeof(ChangeSet)+128;
+    if(overhead>room||(!appendReservation&&rows.size()>(room-overhead)/sizeof(ChangedRow)))return Status::QueueLimit;
+    size_t cost=overhead+(appendReservation?0:rows.size()*sizeof(ChangedRow));
+    Id previous=0;
+    for(const auto& r:rows){
+        if(r.id<=previous||!r.payloadChanged||r.prev<0||r.next<0||r.id==r.prev||r.id==r.next||
+           (r.present&&(!r.value.ink||!r.value.ink->valid()||r.geometry<=0||r.geometry>base+1))||
+           (!r.present&&r.value.ink))return Status::Invalid;
+        previous=r.id;
+        if(r.present){const auto fixed=appendReservation?0:sizeof(Ink)+64;
+            if(fixed>room-cost||r.value.ink->samples.capacity()>(room-cost-fixed)/sizeof(input::RawInputPoint))return Status::QueueLimit;
+            cost+=fixed+r.value.ink->samples.capacity()*sizeof(input::RawInputPoint);}
+    }
+    if(appendReservation&&cost>reservation_)return Status::QueueLimit;
+    try {
+        auto g=appendReservation?strokeEnvelope_:std::make_shared<ChangeSet>();
+        if(!appendReservation){g->rows.reserve(rows.size());const auto extra=g->rows.capacity()-rows.size();
+            if(extra>(room-cost)/sizeof(ChangedRow))return Status::QueueLimit;
+            cost+=extra*sizeof(ChangedRow);}
+        g->rows.assign(rows.begin(),rows.end());g->document=doc;g->base=base;g->head=head;g->tail=tail;g->count=size;g->charge=cost;
+        queue_[(head_+count_)%slots]=std::move(g);charged_+=cost;++count_;
+        if(appendReservation)cancelStroke();
+        return Status::Ok;
+    }catch(const std::bad_alloc&){return Status::Memory;}catch(const std::length_error&){return Status::Memory;}
 }
 bool ChangeQueue::acknowledge(const std::shared_ptr<const ChangeSet>& token) noexcept {
     if(!token || token!=front()) return false;

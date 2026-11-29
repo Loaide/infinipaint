@@ -1,0 +1,155 @@
+M04 PACKAGE 1 COVERAGE / ERASER HOST RESULTS
+Verified GitHub commit f7cb48015e21f3e85d7ddb6dc1e82d8fab6b2991. Reconstructed local base; all 75 prior normalized payload and baseline hashes checked. Direct Git network unavailable.
+No Android build or device results. JVM leak detection disabled in native JNI sanitizer campaign. Prior million-capacity fixture not rerun.
+
+=== Strict native viewport exchange (GCC) | exit 0 ===
+PASS viewport coverage: 50000 independent containment cases (4334 inside / 45666 outside), boundary, identity, zoom, resize and collapsed window rejection
+PASS viewport exchange: 500 concurrent supersession/cancellation barriers, v1 prefix rejection, forged stamp, credit, empty commit, duplicate commit rejection, explicit cancellation
+
+=== Clang ASan/UBSan native viewport exchange | exit 0 ===
+PASS viewport coverage: 50000 independent containment cases (4334 inside / 45666 outside), boundary, identity, zoom, resize and collapsed window rejection
+PASS viewport exchange: 500 concurrent supersession/cancellation barriers, v1 prefix rejection, forged stamp, credit, empty commit, duplicate commit rejection, explicit cancellation
+
+=== Initial strict SQLite/JNI coverage run | exit 0 ===
+PASS actual DocumentDatabase + host SQLite: rollback, reservation, append, idempotent retry, multi-row remove/replace, geometry identity restore, durable reopen, Clear stale/rebuild, 64 randomized exact edit comparisons, >256-group edit overflow + canonical recovery, selected document preserved
+PASS viewport coordinator: query provenance and collapsed window rejection, 10000 coalesced intents, one pending callback, GL credit backpressure, stale claim, empty view, context supersession, cancel, UUID/revision rejection, canonical edit, rejected post recovery; worker reads=9 failures=4 wakeups=6
+PASS paged native owner + actual Java canonical writer + host SQLite: pending append/undo/redo, ordered saves, grouped remove/undo/redo, late input callback fault, burned ID, Clear/undo, exact canonical bytes and durable reopen
+
+=== Initial end-to-end Mesa GLES2 both modes | exit 0 ===
+PASS complete viewport: packets=4152 groups=68 metadata selections=4 exact oracle; once-per-stroke verification; empty/single, late cancellation and callback fault, stale revision, retry
+PASS aggregate 8 MiB vertex ceiling: late-page rejection and targeted recovery
+PASS continuation limits: 140 one-packet groups, 16,385-packet overflow, invalid window and targeted recovery
+PASS derived edit bridge: append/remove/replace, abort, no full source walk/rebuild, durable reopen fingerprint, missing neighbor rejects and canonical recovery
+PASS JNI catalog: cold/reopen, exact ordered legacy coefficients, bounded warm direct seeking, long targeted stroke, overflow, revision/UUID/thread/stale token, cancellation and corrupt/extra/short chunk, callback exception; packets=242 warm counters=[1, 2, 2, 4, 8354, 8404, 86016, 1048832]
+GL_VERSION=OpenGL ES 2.0 Mesa 25.0.7-2 GL_RENDERER=llvmpipe (LLVM 19.1.7, 256 bits)
+verified context coverage path: max_blend=1
+mode=0 live width_px=1.83/2.96/4.06/5.22
+mode=0 completed width_px=1.83/2.96/4.06/5.22
+mode=0 pen_up changed_pixels=0 sum_max_rgb_delta=0
+mode=2 live width_px=1.84/2.97/4.07/5.25
+mode=2 completed width_px=1.84/2.97/4.07/5.25
+mode=2 pen_up changed_pixels=0 sum_max_rgb_delta=0
+composite order probe red: thick_only=51 thick_last=51 thin_last=85
+equivalent path max RGB delta=0/255
+equivalent path max RGB delta=0/255
+equivalent path max RGB delta=0/255
+equivalent path max RGB delta=0/255
+PASS: 300-sample live paged prefix and sealed four-mode context parity
+PASS: v1 codec and reconstruction vertex bytes + 4-mode RGBA parity
+PASS: 4097-sample canonical chunk boundary, exact vertex bytes, 48 four-mode RGBA comparisons after context recreation
+PASS: 96 exact refined RGBA frames, actual span rows=170 skipped_vertices=2419380 builds=2 queries=15
+PASS: production localized compaction after 257 moved records, exact viewport RGBA and visible witness, zero rebuilds
+PASS spatial RGBA fixture: 171 extra exact comparisons, multi-page crossings, alpha, zoom, motion, context, disk fault, epoch, overlay and counted middle-splice undo/redo
+PASS: atomic GPU viewport handoff, old scene retained, cancel, zero credit, cross-document guard, context loss, 85 bounded slices / 347544 bytes
+PASS: 80 exact contained-camera RGBA comparisons, 480 coverage misses leave framebuffer unchanged
+PASS: 96 exact nonresident JNI-batch RGBA comparisons, translucent order, 4097 samples, context recreation, multi-page digest/ordinal, stale/truncated/late packet rejection
+PASS: production GLES2 shader, pressure dots/taper, pen-up, and completed order
+PASS: 472 matched-plan versus exact-fallback RGBA frames
+Warning: extension 'GL_EXT_blend_minmax' cannot be disabled
+GL_VERSION=OpenGL ES 2.0 Mesa 25.0.7-2 GL_RENDERER=llvmpipe (LLVM 19.1.7, 256 bits)
+verified context coverage path: max_blend=0
+mode=0 live width_px=1.88/3.00/4.00/5.25
+mode=0 completed width_px=1.88/3.00/4.00/5.25
+mode=0 pen_up changed_pixels=0 sum_max_rgb_delta=0
+mode=2 live width_px=1.88/3.00/4.12/5.25
+mode=2 completed width_px=1.88/3.00/4.12/5.25
+mode=2 pen_up changed_pixels=0 sum_max_rgb_delta=0
+composite order probe red: thick_only=51 thick_last=51 thin_last=85
+equivalent path max RGB delta=0/255
+equivalent path max RGB delta=0/255
+equivalent path max RGB delta=0/255
+equivalent path max RGB delta=0/255
+diagonal taper fallback vs MAX max RGB delta=8/255
+PASS: 300-sample live paged prefix and sealed four-mode context parity
+PASS: v1 codec and reconstruction vertex bytes + 4-mode RGBA parity
+PASS: 4097-sample canonical chunk boundary, exact vertex bytes, 48 four-mode RGBA comparisons after context recreation
+PASS: 96 exact refined RGBA frames, actual span rows=170 skipped_vertices=2419380 builds=2 queries=15
+PASS: production localized compaction after 257 moved records, exact viewport RGBA and visible witness, zero rebuilds
+PASS spatial RGBA fixture: 171 extra exact comparisons, multi-page crossings, alpha, zoom, motion, context, disk fault, epoch, overlay and counted middle-splice undo/redo
+PASS: atomic GPU viewport handoff, old scene retained, cancel, zero credit, cross-document guard, context loss, 85 bounded slices / 347544 bytes
+PASS: 80 exact contained-camera RGBA comparisons, 480 coverage misses leave framebuffer unchanged
+PASS: 96 exact nonresident JNI-batch RGBA comparisons, translucent order, 4097 samples, context recreation, multi-page digest/ordinal, stale/truncated/late packet rejection
+PASS: production GLES2 shader, pressure dots/taper, pen-up, and completed order
+PASS: 472 matched-plan versus exact-fallback RGBA frames
+
+=== First eraser fixture iteration: invalid expected long-stroke hit coordinates | exit 1 ===
+PASS actual DocumentDatabase + host SQLite: rollback, reservation, append, idempotent retry, multi-row remove/replace, geometry identity restore, durable reopen, Clear stale/rebuild, 64 randomized exact edit comparisons, >256-group edit overflow + canonical recovery, selected document preserved
+PASS viewport coordinator: query provenance and collapsed window rejection, 10000 coalesced intents, one pending callback, GL credit backpressure, stale claim, empty view, context supersession, cancel, UUID/revision rejection, canonical edit, rejected post recovery; worker reads=9 failures=4 wakeups=6
+Exception in thread "main" java.lang.AssertionError: long stroke targeted hit
+	at com.infinipaint.storage.SpanJniHostTest.check(SpanJniHostTest.java:16)
+	at com.infinipaint.storage.PagedSqliteHostTest.exactEraser(PagedSqliteHostTest.java:48)
+	at com.infinipaint.storage.PagedSqliteHostTest.main(PagedSqliteHostTest.java:103)
+
+=== Corrected fixture: strict SQLite/JNI eraser and writer | exit 0 ===
+PASS actual DocumentDatabase + host SQLite: rollback, reservation, append, idempotent retry, multi-row remove/replace, geometry identity restore, durable reopen, Clear stale/rebuild, 64 randomized exact edit comparisons, >256-group edit overflow + canonical recovery, selected document preserved
+PASS viewport coordinator: query provenance and collapsed window rejection, 10000 coalesced intents, one pending callback, GL credit backpressure, stale claim, empty view, context supersession, cancel, UUID/revision rejection, canonical edit, rejected post recovery; worker reads=9 failures=4 wakeups=6
+PASS storage-backed eraser: 68 independent whole-record oracle gestures, 41 hits / 27 misses / 292 selected stroke removals, topmost overlap, long span, translated pressure, exact undo and canonical bytes, late cancel, invalid input, bounded work rejection and recovery
+PASS paged native owner + actual Java canonical writer + host SQLite: pending append/undo/redo, ordered saves, grouped remove/undo/redo, late input callback fault, burned ID, Clear/undo, exact canonical bytes and durable reopen
+
+=== Final strict native paged owner regression | exit 0 ===
+PASS paged edit oracle: 64 seeds, 17390 transitions, exact linked order, geometry/content revisions, payloads, append/remove/replace/splice/Clear/undo/redo and cancellation
+PASS million-root edit locality: no source reads for append/undo/redo, exactly 3 touched reads/1 payload for middle remove, 32-slot backpressure, oversized Clear preflight, pending/history bytes=0/25984
+PASS paged admission: failed source, pinned revision conflict, undo, cancel burns reserved identity, oversize history, redo branch and foreign ack rejection
+
+=== Final IP_SPAN_SANITIZE=1 sh diagnostics/run_m04_span_sqlite_host.sh | exit 0 ===
+PASS actual DocumentDatabase + host SQLite: rollback, reservation, append, idempotent retry, multi-row remove/replace, geometry identity restore, durable reopen, Clear stale/rebuild, 64 randomized exact edit comparisons, >256-group edit overflow + canonical recovery, selected document preserved
+PASS viewport coordinator: query provenance and collapsed window rejection, 10000 coalesced intents, one pending callback, GL credit backpressure, stale claim, empty view, context supersession, cancel, UUID/revision rejection, canonical edit, rejected post recovery; worker reads=9 failures=4 wakeups=6
+PASS storage-backed eraser: 68 independent whole-record oracle gestures, 41 hits / 27 misses / 292 selected stroke removals, topmost overlap, long span, translated pressure, exact undo and canonical bytes, late cancel, invalid input, bounded work rejection and recovery
+PASS paged native owner + actual Java canonical writer + host SQLite: pending append/undo/redo, ordered saves, grouped remove/undo/redo, late input callback fault, burned ID, Clear/undo, exact canonical bytes and durable reopen
+
+=== Final sh diagnostics/run_m04_streaming_pixels.sh | exit 0 ===
+PASS complete viewport: packets=4152 groups=68 metadata selections=4 exact oracle; once-per-stroke verification; empty/single, late cancellation and callback fault, stale revision, retry
+PASS aggregate 8 MiB vertex ceiling: late-page rejection and targeted recovery
+PASS continuation limits: 140 one-packet groups, 16,385-packet overflow, invalid window and targeted recovery
+PASS derived edit bridge: append/remove/replace, abort, no full source walk/rebuild, durable reopen fingerprint, missing neighbor rejects and canonical recovery
+PASS JNI catalog: cold/reopen, exact ordered legacy coefficients, bounded warm direct seeking, long targeted stroke, overflow, revision/UUID/thread/stale token, cancellation and corrupt/extra/short chunk, callback exception; packets=242 warm counters=[1, 2, 2, 4, 8354, 8404, 86016, 1048832]
+GL_VERSION=OpenGL ES 2.0 Mesa 25.0.7-2 GL_RENDERER=llvmpipe (LLVM 19.1.7, 256 bits)
+verified context coverage path: max_blend=1
+mode=0 live width_px=1.83/2.96/4.06/5.22
+mode=0 completed width_px=1.83/2.96/4.06/5.22
+mode=0 pen_up changed_pixels=0 sum_max_rgb_delta=0
+mode=2 live width_px=1.84/2.97/4.07/5.25
+mode=2 completed width_px=1.84/2.97/4.07/5.25
+mode=2 pen_up changed_pixels=0 sum_max_rgb_delta=0
+composite order probe red: thick_only=51 thick_last=51 thin_last=85
+equivalent path max RGB delta=0/255
+equivalent path max RGB delta=0/255
+equivalent path max RGB delta=0/255
+equivalent path max RGB delta=0/255
+PASS: 300-sample live paged prefix and sealed four-mode context parity
+PASS: v1 codec and reconstruction vertex bytes + 4-mode RGBA parity
+PASS: 4097-sample canonical chunk boundary, exact vertex bytes, 48 four-mode RGBA comparisons after context recreation
+PASS: 96 exact refined RGBA frames, actual span rows=170 skipped_vertices=2419380 builds=2 queries=15
+PASS: production localized compaction after 257 moved records, exact viewport RGBA and visible witness, zero rebuilds
+PASS spatial RGBA fixture: 171 extra exact comparisons, multi-page crossings, alpha, zoom, motion, context, disk fault, epoch, overlay and counted middle-splice undo/redo
+PASS: atomic GPU viewport handoff, old scene retained, cancel, zero credit, cross-document guard, context loss, 85 bounded slices / 347544 bytes
+PASS: 80 exact contained-camera RGBA comparisons, 480 coverage misses leave framebuffer unchanged
+PASS: 96 exact nonresident JNI-batch RGBA comparisons, translucent order, 4097 samples, context recreation, multi-page digest/ordinal, stale/truncated/late packet rejection
+PASS: production GLES2 shader, pressure dots/taper, pen-up, and completed order
+PASS: 472 matched-plan versus exact-fallback RGBA frames
+Warning: extension 'GL_EXT_blend_minmax' cannot be disabled
+GL_VERSION=OpenGL ES 2.0 Mesa 25.0.7-2 GL_RENDERER=llvmpipe (LLVM 19.1.7, 256 bits)
+verified context coverage path: max_blend=0
+mode=0 live width_px=1.88/3.00/4.00/5.25
+mode=0 completed width_px=1.88/3.00/4.00/5.25
+mode=0 pen_up changed_pixels=0 sum_max_rgb_delta=0
+mode=2 live width_px=1.88/3.00/4.12/5.25
+mode=2 completed width_px=1.88/3.00/4.12/5.25
+mode=2 pen_up changed_pixels=0 sum_max_rgb_delta=0
+composite order probe red: thick_only=51 thick_last=51 thin_last=85
+equivalent path max RGB delta=0/255
+equivalent path max RGB delta=0/255
+equivalent path max RGB delta=0/255
+equivalent path max RGB delta=0/255
+diagonal taper fallback vs MAX max RGB delta=8/255
+PASS: 300-sample live paged prefix and sealed four-mode context parity
+PASS: v1 codec and reconstruction vertex bytes + 4-mode RGBA parity
+PASS: 4097-sample canonical chunk boundary, exact vertex bytes, 48 four-mode RGBA comparisons after context recreation
+PASS: 96 exact refined RGBA frames, actual span rows=170 skipped_vertices=2419380 builds=2 queries=15
+PASS: production localized compaction after 257 moved records, exact viewport RGBA and visible witness, zero rebuilds
+PASS spatial RGBA fixture: 171 extra exact comparisons, multi-page crossings, alpha, zoom, motion, context, disk fault, epoch, overlay and counted middle-splice undo/redo
+PASS: atomic GPU viewport handoff, old scene retained, cancel, zero credit, cross-document guard, context loss, 85 bounded slices / 347544 bytes
+PASS: 80 exact contained-camera RGBA comparisons, 480 coverage misses leave framebuffer unchanged
+PASS: 96 exact nonresident JNI-batch RGBA comparisons, translucent order, 4097 samples, context recreation, multi-page digest/ordinal, stale/truncated/late packet rejection
+PASS: production GLES2 shader, pressure dots/taper, pen-up, and completed order
+PASS: 472 matched-plan versus exact-fallback RGBA frames

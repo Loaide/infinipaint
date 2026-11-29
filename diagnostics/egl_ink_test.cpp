@@ -8,7 +8,19 @@
 #include <array>
 #ifdef IP_REPLAY_TEST
 #include "tablet/session.hpp"
+#include "tablet/viewport_gpu.hpp"
+#include <fstream>
+#include <iterator>
+#include <string>
 extern "C" bool ipTestCodecReplay();
+extern "C" bool ipTestDrawViewport(const uint8_t*,size_t,int64_t,double,double,double);
+extern "C" void ipTestViewportContext(uint64_t);
+extern "C" void ipTestViewportClose();
+extern "C" int ipTestStageViewport(const uint8_t*,size_t,int64_t,double,double,double,uint64_t);
+extern "C" int ipTestAdvanceViewport(size_t,size_t*);
+extern "C" void ipTestCancelViewport();
+extern "C" bool ipTestRenderPublishedViewport(uint64_t);
+extern "C" bool ipTestRenderViewportFor(uint64_t,int64_t,uint64_t,uint64_t,uint64_t,double,double,double);
 extern "C" bool ipTestMoveBatch(int64_t,int64_t,double);
 extern "C" bool ipTestMiddleSplice(int64_t,int64_t,int);
 extern "C" void Java_com_infinipaint_demo_NativeBridge_suspend(JNIEnv*,jclass,jboolean);
@@ -464,6 +476,93 @@ void refinedSpanPixelOracle(Pbuffer& pbuffer) {
     std::printf("PASS: %u exact refined RGBA frames, actual span rows=%llu skipped_vertices=%llu builds=%llu queries=%llu\n",comparisons,(unsigned long long)(endStats[27]-old[27]),(unsigned long long)(endStats[28]-old[28]),(unsigned long long)(endStats[0]-old[0]),(unsigned long long)(endStats[11]-old[11]));
     clear();while(auto token=nextSave())check(acknowledge(token),"span fixture final ack");
 }
+// The packet files come from the actual JNI span worker, in an independent
+// Java process. Build the full resident oracle from canonical bytes, then
+// retire it before the nonresident consumer can draw a single frame.
+void viewportBatchPixelOracle(Pbuffer& pbuffer){
+    using namespace engine::document;using namespace engine::tablet;namespace sp=engine::tablet::spans;
+    const char* directory=std::getenv("IP_VIEWPORT_FIXTURE");if(!directory)return;
+    auto read=[&](const std::string& name){std::ifstream in(std::string(directory)+"/"+name,std::ios::binary);check(bool(in),"viewport fixture open");return std::vector<uint8_t>(std::istreambuf_iterator<char>(in),{});};
+    auto bytes=read("canonical.bin");check(bytes.size()>=16,"canonical fixture header");sp::Reader r{bytes.data()};auto count=r.get<uint32_t>();check(r.get<uint32_t>()==0,"canonical reserved");auto rev=r.get<int64_t>();
+    Java_com_infinipaint_demo_NativeBridge_suspend(nullptr,nullptr,true);while(auto token=nextSave())check(acknowledge(token),"viewport fixture save ack");
+    auto doc=std::make_unique<Document>(Uuid{92});Id previous=0;
+    for(uint32_t i=0;i<count;++i){check(size_t(bytes.data()+bytes.size()-r.p)>=92,"canonical row extent");auto id=r.get<int64_t>();auto n=r.get<uint32_t>();auto header=r.bytes<80>();Brush b{};double dx=0,dy=0;
+        check(n&&n<=1000000&&size_t(bytes.data()+bytes.size()-r.p)>=size_t(n)*wire::sampleBytes&&wire::readHeader(header,b,dx,dy),"canonical row header");engine::input::RawInputStroke raw(n);for(size_t start=0;start<n;){auto amount=std::min(wire::chunkSamples,size_t(n)-start);check(wire::readSamples(std::span(r.p,amount*wire::sampleBytes),start?raw[start-1].timestamp:-1,std::span(raw).subspan(start,amount)),"canonical row decode");r.p+=amount*wire::sampleBytes;start+=amount;}
+        check(doc->restore(id,previous,Value{std::make_shared<const Ink>(std::move(raw),b),dx,dy},rev,rev,rev,100)==Status::Ok,"viewport oracle restore");previous=id;}
+    check(r.p==bytes.data()+bytes.size()&&doc->finishRestore(rev,100)==Status::Ok&&doc->grant(101,200),"viewport fixture identity");check(stage(std::move(doc),96u<<20),"viewport oracle stage");activate(0,0,1);discard();
+    struct View {double x,y,z;std::vector<uint8_t> wire;Frame oracle;double cx=0,cy=0,cz=0;Frame contained{};};std::vector<View> views;
+    for(int i=0;i<48;++i){auto f=read("frame-"+std::to_string(i)+".bin");check(f.size()>=48,"viewport batch fixture");sp::Reader v{f.data()};View view{v.get<double>(),v.get<double>(),v.get<double>(),std::vector<uint8_t>(f.begin()+24,f.end()),{}};
+        Java_com_infinipaint_demo_NativeBridge_setCamera(nullptr,nullptr,view.x,view.y,view.z);view.oracle=render(spline);
+        if(view.z<=8){view.cz=view.z*2;view.cx=float(view.x)+width/(4.*float(view.z));view.cy=float(view.y)+height/(4.*float(view.z));
+            Java_com_infinipaint_demo_NativeBridge_setCamera(nullptr,nullptr,view.cx,view.cy,view.cz);view.contained=render(spline);}
+        views.push_back(std::move(view));}
+    // Switch to a different EMPTY document, not just a camera with no hits.
+    auto empty=std::make_unique<Document>(Uuid{94});check(empty->finishRestore(0,0)==Status::Ok&&empty->grant(1,100),"nonresident empty identity");check(stage(std::move(empty),96u<<20),"retire resident oracle");activate(0,0,1);discard();(void)render(spline);
+    unsigned checks=0,reused=0,misses=0;auto pixels=[](){Frame f{};glReadPixels(0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,f.data());glCheck("nonresident readback");return f;};
+    for(int pass=0;pass<2;++pass){if(pass){pbuffer.recreate();(void)render(spline);}ipTestViewportContext(pass+1);for(auto& view:views){
+        check(ipTestDrawViewport(view.wire.data(),view.wire.size(),rev,view.x,view.y,view.z),"draw worker-produced nonresident batch");auto actual=pixels();check(actual==view.oracle,"nonresident RGBA differs from resident oracle");++checks;
+        // Late truncation and stale revision cannot change the framebuffer.
+        check(!ipTestDrawViewport(view.wire.data(),view.wire.size()-1,rev,view.x,view.y,view.z)&&pixels()==actual,"truncated batch draw atomic");
+        check(!ipTestDrawViewport(view.wire.data(),view.wire.size(),rev+1,view.x,view.y,view.z)&&pixels()==actual,"stale batch draw atomic");
+        if(view.wire.size()>sp::batchHeader){auto bad=view.wire;bad.back()^=0x80;check(!ipTestDrawViewport(bad.data(),bad.size(),rev,view.x,view.y,view.z)&&pixels()==actual,"late invalid packet draw atomic");}
+        sp::Reader header{view.wire.data()+8};auto groups=header.get<uint32_t>(),packets=header.get<uint32_t>();
+        if(packets>sp::maxPackets){
+            auto bad=view.wire;sp::Writer{bad.data()+4}.put(uint32_t(1));
+            check(!ipTestDrawViewport(bad.data(),bad.size(),rev,view.x,view.y,view.z)&&pixels()==actual,"oversized v1 rejected");
+            size_t offset=sp::batchHeader,seen=0;bool crossed=false;
+            for(uint32_t g=0;g<groups;++g){sp::Reader row{view.wire.data()+offset+24};auto first=row.get<uint32_t>();auto n=row.get<uint32_t>();
+                if(seen>=sp::maxPackets){
+                    bad=view.wire;bad[offset+128]^=1; // same stroke, conflicting canonical digest
+                    check(!ipTestDrawViewport(bad.data(),bad.size(),rev,view.x,view.y,view.z)&&pixels()==actual,"late page digest rejected");
+                    bad=view.wire;sp::Writer{bad.data()+offset+24}.put(first-1);
+                    check(!ipTestDrawViewport(bad.data(),bad.size(),rev,view.x,view.y,view.z)&&pixels()==actual,"late page ordinal overlap rejected");
+                    crossed=true;break;
+                }
+                seen+=n;offset+=sp::groupBytes+size_t(n)*sp::packetBytes;
+            }
+            check(crossed,"multi-page invalid mutation exercised");
+        }
+        auto frame=[&](uint64_t doc,int64_t revision,uint64_t scene,uint64_t context,double x,double y,double z){return ipTestRenderViewportFor(doc,revision,scene,999,context,x,y,z);};
+        const uint64_t context=pass+1;
+        // Not even one newly exposed column may be declared complete.
+        check(!frame(92,rev,1,context,view.x+width/(2.*view.z),view.y,view.z)&&pixels()==actual,"uncovered pan rejected before drawing");++misses;
+        check(!frame(92,rev+1,1,context,view.x,view.y,view.z)&&pixels()==actual,"obsolete revision rejected");++misses;
+        check(!frame(92,rev,2,context,view.x,view.y,view.z)&&pixels()==actual,"obsolete scene rejected");++misses;
+        check(!frame(92,rev,1,context+10,view.x,view.y,view.z)&&pixels()==actual,"obsolete context rejected");++misses;
+        check(!frame(93,rev,1,context,view.x,view.y,view.z)&&pixels()==actual,"wrong document rejected");++misses;
+        if(view.cz){check(frame(92,rev,1,context,view.cx,view.cy,view.cz)&&pixels()==view.contained,"contained camera reuse differs from resident oracle");++reused;}
+        // The previous framebuffer is only complete for a covered mapping.
+        check(frame(92,rev,1,context,view.x,view.y,view.z)&&pixels()==actual,"restore original covered frame");
+    }}
+    auto& old=views.front();auto& big=views[45];
+    check(ipTestDrawViewport(old.wire.data(),old.wire.size(),rev,old.x,old.y,old.z),"publication old scene");
+    auto previousFrame=pixels();
+    using Stage=sp::ViewportExchange::Stage;using Progress=sp::ViewportGpu::Progress;
+    auto stageBig=[&](uint64_t doc){return Stage(ipTestStageViewport(big.wire.data(),big.wire.size(),rev,big.x,big.y,big.z,doc));};
+    check(stageBig(92)==Stage::Ready,"prepare long viewport");size_t amount=0;
+    check(Progress(ipTestAdvanceViewport(4096,&amount))==Progress::Pending&&amount==4096,"bounded partial upload");
+    check(ipTestRenderPublishedViewport(92)&&pixels()==previousFrame,"old complete scene retained across partial upload");
+    ipTestCancelViewport();check(Progress(ipTestAdvanceViewport(4096,&amount))==Progress::Obsolete&&amount==0,"cancel staging upload");
+    check(ipTestRenderPublishedViewport(92)&&pixels()==previousFrame,"cancel retains old complete scene");
+    check(stageBig(93)==Stage::Ready,"prepare another document");
+    check(Progress(ipTestAdvanceViewport(0,&amount))==Progress::Pending&&amount==0,"zero shared upload credit");
+    check(!ipTestRenderPublishedViewport(93)&&ipTestRenderPublishedViewport(92)&&pixels()==previousFrame,"no premature document switch");
+    unsigned slices=0;size_t bytesUploaded=0;
+    while(true){auto p=Progress(ipTestAdvanceViewport(4096,&amount));check(amount<=4096,"frame upload credit");bytesUploaded+=amount;++slices;
+        if(p==Progress::Committed)break;
+        check(p==Progress::Pending&&slices<4096,"incremental completion");}
+    check(slices>1&&bytesUploaded>4096&&!ipTestRenderPublishedViewport(92)&&ipTestRenderPublishedViewport(93)&&pixels()==big.oracle,"atomic complete document swap");
+    check(stageBig(93)==Stage::Ready,"prepare context-loss candidate");
+    check(Progress(ipTestAdvanceViewport(4096,&amount))==Progress::Pending,"context-loss partial upload");
+    pbuffer.recreate();(void)render(spline);ipTestViewportContext(3);
+    check(!ipTestRenderPublishedViewport(93)&&Progress(ipTestAdvanceViewport(4096,&amount))==Progress::Idle,"context loss invalidates old names and pending publication");
+    check(ipTestDrawViewport(big.wire.data(),big.wire.size(),rev,big.x,big.y,big.z)&&pixels()==big.oracle,"rebuild after context loss");
+    ipTestViewportClose();
+    std::printf("PASS: atomic GPU viewport handoff, old scene retained, cancel, zero credit, cross-document guard, context loss, %u bounded slices / %zu bytes\n",slices,bytesUploaded);
+    Java_com_infinipaint_demo_NativeBridge_suspend(nullptr,nullptr,false);
+    std::printf("PASS: %u exact contained-camera RGBA comparisons, %u coverage misses leave framebuffer unchanged\n",reused,misses);
+    std::printf("PASS: %u exact nonresident JNI-batch RGBA comparisons, translucent order, 4097 samples, context recreation, multi-page digest/ordinal, stale/truncated/late packet rejection\n",checks);
+}
 void compactedPixelOracle(const Pixel& background){
     using namespace engine::document;using namespace engine::tablet;
     if(!planTest)return;
@@ -729,6 +828,7 @@ int main() {
     refinedSpanPixelOracle(pbuffer);
     compactedPixelOracle(background);
     spatialPixelOracle(pbuffer,background);
+    viewportBatchPixelOracle(pbuffer);
 #endif
     clear();
     check(render(composite) == blank, "JNI clear left ink in the framebuffer");

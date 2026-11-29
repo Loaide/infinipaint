@@ -1,0 +1,985 @@
+Actual host command outputs, final available status. No Android runtime.
+
+=== exchange exit=0 ===
+PASS viewport exchange: 500 concurrent supersession/cancellation barriers, v1 prefix rejection, forged stamp, credit, empty commit, duplicate commit rejection, explicit cancellation
+
+=== exchange-asan exit=0 ===
+PASS viewport exchange: 500 concurrent supersession/cancellation barriers, v1 prefix rejection, forged stamp, credit, empty commit, duplicate commit rejection, explicit cancellation
+
+=== paged1 exit=1 ===
+diagnostics/m04_paged_document_test.cpp: In function 'void randomCampaign()':
+diagnostics/m04_paged_document_test.cpp:55:38: error: suggest parentheses around '&&' within '||' [-Werror=parentheses]
+   55 |             if(action==0||ids.empty()&&action<5){auto v=value(1+rng()%10,double(rng()%100));assert(p.reserveStroke()==d.reserveStroke());if(i%17==0){p.cancelStroke();d.cancelStroke();continue;}a=d.commitStroke(v);b=p.commitStroke(v);}
+      |                           ~~~~~~~~~~~^~~~~~~~~~
+diagnostics/m04_paged_document_test.cpp:65:67: error: format '%u' expects argument of type 'unsigned int', but argument 5 has type 'long unsigned int' [-Werror=format=]
+   65 |             if(a!=b){std::fprintf(stderr,"seed=%u step=%u action=%u oracle=%d paged=%d\n",seed,i,action,int(a),int(b));std::abort();}
+      |                                                                  ~^                              ~~~~~~
+      |                                                                   |                              |
+      |                                                                   unsigned int                   long unsigned int
+      |                                                                  %lu
+cc1plus: all warnings being treated as errors
+
+=== paged2 exit=0 ===
+PASS paged edit oracle: 64 seeds, 17390 transitions, exact linked order, geometry/content revisions, payloads, append/remove/replace/splice/Clear/undo/redo and cancellation
+PASS million-root edit locality: no source reads for append/undo/redo, exactly 3 touched reads/1 payload for middle remove, 32-slot backpressure, oversized Clear preflight, pending/history bytes=0/25984
+PASS paged admission: failed source, pinned revision conflict, undo, cancel burns reserved identity, oversize history, redo branch and foreign ack rejection
+
+=== paged-asan exit=0 ===
+PASS paged edit oracle: 64 seeds, 17390 transitions, exact linked order, geometry/content revisions, payloads, append/remove/replace/splice/Clear/undo/redo and cancellation
+PASS million-root edit locality: no source reads for append/undo/redo, exactly 3 touched reads/1 payload for middle remove, 32-slot backpressure, oversized Clear preflight, pending/history bytes=0/25984
+PASS paged admission: failed source, pinned revision conflict, undo, cancel burns reserved identity, oversize history, redo branch and foreign ack rejection
+
+=== graphics exit=1 ===
+PASS complete viewport: packets=4152 groups=68 metadata selections=4 exact oracle; once-per-stroke verification; empty/single, late cancellation and callback fault, stale revision, retry
+PASS aggregate 8 MiB vertex ceiling: late-page rejection and targeted recovery
+PASS continuation limits: 140 one-packet groups, 16,385-packet overflow, invalid window and targeted recovery
+PASS derived edit bridge: append/remove/replace, abort, no full source walk/rebuild, durable reopen fingerprint, missing neighbor rejects and canonical recovery
+PASS JNI catalog: cold/reopen, exact ordered legacy coefficients, bounded warm direct seeking, long targeted stroke, overflow, revision/UUID/thread/stale token, cancellation and corrupt/extra/short chunk, callback exception; packets=242 warm counters=[1, 2, 2, 4, 8354, 8404, 86016, 1048832]
+diagnostics/egl_ink_test.cpp: In function 'void {anonymous}::viewportBatchPixelOracle(Pbuffer&)':
+diagnostics/egl_ink_test.cpp:524:10: error: conflicting declaration 'auto previous'
+  524 |     auto previous=pixels();
+      |          ^~~~~~~~
+diagnostics/egl_ink_test.cpp:487:54: note: previous declaration as 'engine::document::Id previous'
+  487 |     auto doc=std::make_unique<Document>(Uuid{92});Id previous=0;
+      |                                                      ^~~~~~~~
+diagnostics/egl_ink_test.cpp:529:54: error: no match for 'operator==' (operand types are 'std::array<std::array<unsigned char, 4>, 8192>' and 'engine::document::Id' {aka 'long int'})
+  529 |     check(ipTestRenderPublishedViewport(92)&&pixels()==previous,"old complete scene retained across partial upload");
+      |                                              ~~~~~~~~^~~~~~~~~~
+      |                                                    |   |
+      |                                                    |   engine::document::Id {aka long int}
+      |                                                    std::array<std::array<unsigned char, 4>, 8192>
+In file included from /usr/include/c++/14/bits/stl_algobase.h:64,
+                 from /usr/include/c++/14/array:43,
+                 from diagnostics/egl_ink_test.cpp:8:
+/usr/include/c++/14/bits/stl_pair.h:1010:5: note: candidate: 'template<class _T1, class _T2, class _U1, class _U2> constexpr bool std::operator==(const pair<_T1, _T2>&, const pair<_U1, _U2>&)' (reversed)
+ 1010 |     operator==(const pair<_T1, _T2>& __x, const pair<_U1, _U2>& __y)
+      |     ^~~~~~~~
+/usr/include/c++/14/bits/stl_pair.h:1010:5: note:   template argument deduction/substitution failed:
+diagnostics/egl_ink_test.cpp:529:56: note:   mismatched types 'const std::pair<_T1, _T2>' and 'engine::document::Id' {aka 'long int'}
+  529 |     check(ipTestRenderPublishedViewport(92)&&pixels()==previous,"old complete scene retained across partial upload");
+      |                                                        ^~~~~~~~
+In file included from /usr/include/c++/14/bits/stl_algobase.h:67:
+/usr/include/c++/14/bits/stl_iterator.h:527:5: note: candidate: 'template<class _IteratorL, class _IteratorR> constexpr bool std::operator==(const reverse_iterator<_IteratorL>&, const reverse_iterator<_IteratorR>&) requires requires{{std::operator==::__x->base() == std::operator==::__y->base()} -> decltype(auto) [requires std::convertible_to<<placeholder>, bool>];}' (reversed)
+  527 |     operator==(const reverse_iterator<_IteratorL>& __x,
+      |     ^~~~~~~~
+/usr/include/c++/14/bits/stl_iterator.h:527:5: note:   template argument deduction/substitution failed:
+diagnostics/egl_ink_test.cpp:529:56: note:   mismatched types 'const std::reverse_iterator<_IteratorL>' and 'engine::document::Id' {aka 'long int'}
+  529 |     check(ipTestRenderPublishedViewport(92)&&pixels()==previous,"old complete scene retained across partial upload");
+      |                                                        ^~~~~~~~
+/usr/include/c++/14/bits/stl_iterator.h:1667:5: note: candidate: 'template<class _IteratorL, class _IteratorR> constexpr bool std::operator==(const move_iterator<_IteratorL>&, const move_iterator<_IteratorR>&) requires requires{{std::operator==::__x->base() == std::operator==::__y->base()} -> decltype(auto) [requires std::convertible_to<<placeholder>, bool>];}' (reversed)
+ 1667 |     operator==(const move_iterator<_IteratorL>& __x,
+      |     ^~~~~~~~
+/usr/include/c++/14/bits/stl_iterator.h:1667:5: note:   template argument deduction/substitution failed:
+diagnostics/egl_ink_test.cpp:529:56: note:   mismatched types 'const std::move_iterator<_IteratorL>' and 'engine::document::Id' {aka 'long int'}
+  529 |     check(ipTestRenderPublishedViewport(92)&&pixels()==previous,"old complete scene retained across partial upload");
+      |                                                        ^~~~~~~~
+In file included from app/src/main/cpp/core/result.hpp:4,
+                 from app/src/main/cpp/input/one_euro_filter.hpp:2,
+                 from app/src/main/cpp/document/document.hpp:3,
+                 from app/src/main/cpp/document/change_queue.hpp:2,
+                 from app/src/main/cpp/tablet/session.hpp:2,
+                 from diagnostics/egl_ink_test.cpp:10:
+/usr/include/c++/14/string_view:612:5: note: candidate: 'template<class _CharT, class _Traits> constexpr bool std::operator==(basic_string_view<_CharT, _Traits>, type_identity_t<basic_string_view<_CharT, _Traits> >)' (reversed)
+  612 |     operator==(basic_string_view<_CharT, _Traits> __x,
+      |     ^~~~~~~~
+/usr/include/c++/14/string_view:612:5: note:   template argument deduction/substitution failed:
+diagnostics/egl_ink_test.cpp:529:56: note:   mismatched types 'std::basic_string_view<_CharT, _Traits>' and 'long int'
+  529 |     check(ipTestRenderPublishedViewport(92)&&pixels()==previous,"old complete scene retained across partial upload");
+      |                                                        ^~~~~~~~
+In file included from app/src/main/cpp/core/result.hpp:7:
+/usr/include/c++/14/optional:1292:5: note: candidate: 'template<class _Tp> constexpr bool std::operator==(const optional<_Tp>&, nullopt_t)' (reversed)
+ 1292 |     operator==(const optional<_Tp>& __lhs, nullopt_t) noexcept
+      |     ^~~~~~~~
+/usr/include/c++/14/optional:1292:5: note:   template argument deduction/substitution failed:
+diagnostics/egl_ink_test.cpp:529:56: note:   mismatched types 'const std::optional<_Tp>' and 'engine::document::Id' {aka 'long int'}
+  529 |     check(ipTestRenderPublishedViewport(92)&&pixels()==previous,"old complete scene retained across partial upload");
+      |                                                        ^~~~~~~~
+In file included from /usr/include/c++/14/vector:63,
+                 from app/src/main/cpp/input/types.hpp:4,
+                 from app/src/main/cpp/input/one_euro_filter.hpp:3:
+/usr/include/c++/14/bits/allocator.h:235:5: note: candidate: 'template<class _T1, class _T2> constexpr bool std::operator==(const allocator<_CharT>&, const allocator<_T2>&)' (reversed)
+  235 |     operator==(const allocator<_T1>&, const allocator<_T2>&)
+      |     ^~~~~~~~
+/usr/include/c++/14/bits/allocator.h:235:5: note:   template argument deduction/substitution failed:
+diagnostics/egl_ink_test.cpp:529:56: note:   mismatched types 'const std::allocator<_CharT>' and 'engine::document::Id' {aka 'long int'}
+  529 |     check(ipTestRenderPublishedViewport(92)&&pixels()==previous,"old complete scene retained across partial upload");
+      |                                                        ^~~~~~~~
+In file included from /usr/include/c++/14/bits/uses_allocator_args.h:39,
+                 from /usr/include/c++/14/bits/memory_resource.h:41,
+                 from /usr/include/c++/14/vector:87:
+/usr/include/c++/14/tuple:2558:5: note: candidate: 'template<class ... _TElements, class ... _UElements> constexpr bool std::operator==(const tuple<_UTypes ...>&, const tuple<_Elements ...>&)' (reversed)
+ 2558 |     operator==(const tuple<_TElements...>& __t,
+      |     ^~~~~~~~
+/usr/include/c++/14/tuple:2558:5: note:   template argument deduction/substitution failed:
+diagnostics/egl_ink_test.cpp:529:56: note:   mismatched types 'const std::tuple<_UTypes ...>' and 'engine::document::Id' {aka 'long int'}
+  529 |     check(ipTestRenderPublishedViewport(92)&&pixels()==previous,"old complete scene retained across partial upload");
+      |                                                        ^~~~~~~~
+In file included from /usr/include/c++/14/string:54,
+                 from /usr/include/c++/14/bits/locale_classes.h:40,
+                 from /usr/include/c++/14/bits/ios_base.h:41,
+                 from /usr/include/c++/14/ios:44,
+                 from /usr/include/c++/14/ostream:40,
+                 from /usr/include/c++/14/bits/unique_ptr.h:43,
+                 from /usr/include/c++/14/memory:78,
+                 from app/src/main/cpp/document/document.hpp:9:
+/usr/include/c++/14/bits/basic_string.h:3772:5: note: candidate: 'template<class _CharT, class _Traits, class _Alloc> constexpr bool std::operator==(const __cxx11::basic_string<_CharT, _Traits, _Allocator>&, const _CharT*)' (reversed)
+ 3772 |     operator==(const basic_string<_CharT, _Traits, _Alloc>& __lhs,
+      |     ^~~~~~~~
+/usr/include/c++/14/bits/basic_string.h:3772:5: note:   template argument deduction/substitution failed:
+diagnostics/egl_ink_test.cpp:529:56: note:   mismatched types 'const std::__cxx11::basic_string<_CharT, _Traits, _Allocator>' and 'engine::document::Id' {aka 'long int'}
+  529 |     check(ipTestRenderPublishedViewport(92)&&pixels()==previous,"old complete scene retained across partial upload");
+      |                                                        ^~~~~~~~
+/usr/include/c++/14/bits/unique_ptr.h:838:5: note: candidate: 'template<class _Tp, class _Dp, class _Up, class _Ep> bool std::operator==(const unique_ptr<_Tp, _Dp>&, const unique_ptr<_Up, _Ep>&)' (reversed)
+  838 |     operator==(const unique_ptr<_Tp, _Dp>& __x,
+      |     ^~~~~~~~
+/usr/include/c++/14/bits/unique_ptr.h:838:5: note:   template argument deduction/substitution failed:
+diagnostics/egl_ink_test.cpp:529:56: note:   mismatched types 'const std::unique_ptr<_Tp, _Dp>' and 'engine::document::Id' {aka 'long int'}
+  529 |     check(ipTestRenderPublishedViewport(92)&&pixels()==previous,"old complete scene retained across partial upload");
+      |                                                        ^~~~~~~~
+/usr/include/c++/14/bits/unique_ptr.h:846:5: note: candidate: 'template<class _Tp, class _Dp> bool std::operator==(const unique_ptr<_Tp, _Dp>&, nullptr_t)' (reversed)
+  846 |     operator==(const unique_ptr<_Tp, _Dp>& __x, nullptr_t) noexcept
+      |     ^~~~~~~~
+/usr/include/c++/14/bits/unique_ptr.h:846:5: note:   template argument deduction/substitution failed:
+diagnostics/egl_ink_test.cpp:529:56: note:   mismatched types 'const std::unique_ptr<_Tp, _Dp>' and 'engine::document::Id' {aka 'long int'}
+  529 |     check(ipTestRenderPublishedViewport(92)&&pixels()==previous,"old complete scene retained across partial upload");
+      |                                                        ^~~~~~~~
+In file included from /usr/include/c++/14/bits/shared_ptr.h:53,
+                 from /usr/include/c++/14/memory:80:
+/usr/include/c++/14/bits/shared_ptr_base.h:1797:5: note: candidate: 'template<class _Tp1, class _Tp2, __gnu_cxx::_Lock_policy _Lp> bool std::operator==(const __shared_ptr<_Tp1, _Lp>&, const __shared_ptr<_Tp2, _Lp>&)' (reversed)
+ 1797 |     operator==(const __shared_ptr<_Tp1, _Lp>& __a,
+      |     ^~~~~~~~
+/usr/include/c++/14/bits/shared_ptr_base.h:1797:5: note:   template argument deduction/substitution failed:
+diagnostics/egl_ink_test.cpp:529:56: note:   mismatched types 'const std::__shared_ptr<_Tp1, _Lp>' and 'engine::document::Id' {aka 'long int'}
+  529 |     check(ipTestRenderPublishedViewport(92)&&pixels()==previous,"old complete scene retained across partial upload");
+      |                                                        ^~~~~~~~
+/usr/include/c++/14/bits/shared_ptr_base.h:1803:5: note: candidate: 'template<class _Tp, __gnu_cxx::_Lock_policy _Lp> bool std::operator==(const __shared_ptr<_Tp, _Lp>&, nullptr_t)' (reversed)
+ 1803 |     operator==(const __shared_ptr<_Tp, _Lp>& __a, nullptr_t) noexcept
+      |     ^~~~~~~~
+/usr/include/c++/14/bits/shared_ptr_base.h:1803:5: note:   template argument deduction/substitution failed:
+diagnostics/egl_ink_test.cpp:529:56: note:   mismatched types 'const std::__shared_ptr<_Tp, _Lp>' and 'engine::document::Id' {aka 'long int'}
+  529 |     check(ipTestRenderPublishedViewport(92)&&pixels()==previous,"old complete scene retained across partial upload");
+      |                                                        ^~~~~~~~
+/usr/include/c++/14/bits/shared_ptr.h:554:5: note: candidate: 'template<class _Tp, class _Up> bool std::operator==(const shared_ptr<_Tp>&, const shared_ptr<_Tp>&)' (reversed)
+  554 |     operator==(const shared_ptr<_Tp>& __a, const shared_ptr<_Up>& __b) noexcept
+      |     ^~~~~~~~
+/usr/include/c++/14/bits/shared_ptr.h:554:5: note:   template argument deduction/substitution failed:
+diagnostics/egl_ink_test.cpp:529:56: note:   mismatched types 'const std::shared_ptr<_Tp>' and 'engine::document::Id' {aka 'long int'}
+  529 |     check(ipTestRenderPublishedViewport(92)&&pixels()==previous,"old complete scene retained across partial upload");
+      |                                                        ^~~~~~~~
+/usr/include/c++/14/bits/shared_ptr.h:560:5: note: candidate: 'template<class _Tp> bool std::operator==(const shared_ptr<_Tp>&, nullptr_t)' (reversed)
+  560 |     operator==(const shared_ptr<_Tp>& __a, nullptr_t) noexcept
+      |     ^~~~~~~~
+/usr/include/c++/14/bits/shared_ptr.h:560:5: note:   template argument deduction/substitution failed:
+diagnostics/egl_ink_test.cpp:529:56: note:   mismatched types 'const std::shared_ptr<_Tp>' and 'engine::document::Id' {aka 'long int'}
+  529 |     check(ipTestRenderPublishedViewport(92)&&pixels()==previous,"old complete scene retained across partial upload");
+      |                                                        ^~~~~~~~
+In file included from /usr/include/c++/14/bits/ios_base.h:46:
+/usr/include/c++/14/system_error:465:3: note: candidate: 'bool std::operator==(const error_code&, const error_condition&)' (reversed)
+  465 |   operator==(const error_code& __lhs, const error_condition& __rhs) noexcept
+      |   ^~~~~~~~
+/usr/include/c++/14/system_error:465:32: note:   no known conversion for argument 1 from 'engine::document::Id' {aka 'long int'} to 'const std::error_code&'
+  465 |   operator==(const error_code& __lhs, const error_condition& __rhs) noexcept
+      |              ~~~~~~~~~~~~~~~~~~^~~~~
+/usr/include/c++/14/bits/stl_iterator.h:586:5: note: candidate: 'template<class _Iterator> constexpr bool std::operator==(const reverse_iterator<_IteratorL>&, const reverse_iterator<_IteratorL>&) requires requires{{std::operator==::__x->base() == std::operator==::__y->base()} -> decltype(auto) [requires std::convertible_to<<placeholder>, bool>];}'
+  586 |     operator==(const reverse_iterator<_Iterator>& __x,
+      |     ^~~~~~~~
+/usr/include/c++/14/bits/stl_iterator.h:586:5: note:   template argument deduction/substitution failed:
+diagnostics/egl_ink_test.cpp:529:56: note:   'std::array<std::array<unsigned char, 4>, 8192>' is not derived from 'const std::reverse_iterator<_IteratorL>'
+  529 |     check(ipTestRenderPublishedViewport(92)&&pixels()==previous,"old complete scene retained across partial upload");
+      |                                                        ^~~~~~~~
+/usr/include/c++/14/bits/stl_iterator.h:1737:5: note: candidate: 'template<class _Iterator> constexpr bool std::operator==(const move_iterator<_IteratorL>&, const move_iterator<_IteratorL>&)'
+ 1737 |     operator==(const move_iterator<_Iterator>& __x,
+      |     ^~~~~~~~
+/usr/include/c++/14/bits/stl_iterator.h:1737:5: note:   template argument deduction/substitution failed:
+diagnostics/egl_ink_test.cpp:529:56: note:   'std::array<std::array<unsigned char, 4>, 8192>' is not derived from 'const std::move_iterator<_IteratorL>'
+  529 |     check(ipTestRenderPublishedViewport(92)&&pixels()==previous,"old complete scene retained across partial upload");
+      |                                                        ^~~~~~~~
+/usr/include/c++/14/array:303:5: note: candidate: 'template<class _Tp, long unsigned int _Nm> constexpr bool std::operator==(const array<_Tp, _Nm>&, const array<_Tp, _Nm>&)'
+  303 |     operator==(const array<_Tp, _Nm>& __one, const array<_Tp, _Nm>& __two)
+      |     ^~~~~~~~
+/usr/include/c++/14/array:303:5: note:   template argument deduction/substitution failed:
+diagnostics/egl_ink_test.cpp:529:56: note:   mismatched types 'const std::array<_Tp, _Nm>' and 'engine::document::Id' {aka 'long int'}
+  529 |     check(ipTestRenderPublishedViewport(92)&&pixels()==previous,"old complete scene retained across partial upload");
+      |                                                        ^~~~~~~~
+In file included from /usr/include/c++/14/bits/char_traits.h:42,
+                 from /usr/include/c++/14/string_view:48:
+/usr/include/c++/14/bits/postypes.h:192:5: note: candidate: 'template<class _StateT> bool std::operator==(const fpos<_StateT>&, const fpos<_StateT>&)'
+  192 |     operator==(const fpos<_StateT>& __lhs, const fpos<_StateT>& __rhs)
+      |     ^~~~~~~~
+/usr/include/c++/14/bits/postypes.h:192:5: note:   template argument deduction/substitution failed:
+diagnostics/egl_ink_test.cpp:529:56: note:   'std::array<std::array<unsigned char, 4>, 8192>' is not derived from 'const std::fpos<_StateT>'
+  529 |     check(ipTestRenderPublishedViewport(92)&&pixels()==previous,"old complete scene retained across partial upload");
+      |                                                        ^~~~~~~~
+In file included from app/src/main/cpp/core/result.hpp:6:
+/usr/include/c++/14/variant:1266:3: note: candidate: 'template<class ... _Types> constexpr bool std::operator==(const variant<_Types ...>&, const variant<_Types ...>&)'
+ 1266 |   _VARIANT_RELATION_FUNCTION_TEMPLATE(==, equal)
+      |   ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+/usr/include/c++/14/variant:1266:3: note:   template argument deduction/substitution failed:
+diagnostics/egl_ink_test.cpp:529:56: note:   'std::array<std::array<unsigned char, 4>, 8192>' is not derived from 'const std::variant<_Types ...>'
+  529 |     check(ipTestRenderPublishedViewport(92)&&pixels()==previous,"old complete scene retained across partial upload");
+      |                                                        ^~~~~~~~
+/usr/include/c++/14/optional:1232:5: note: candidate: 'template<class _Tp, class _Up> constexpr std::__optional_eq_t<_Tp, _Up> std::operator==(const optional<_Tp>&, const optional<_Up>&)'
+ 1232 |     operator==(const optional<_Tp>& __lhs, const optional<_Up>& __rhs)
+      |     ^~~~~~~~
+/usr/include/c++/14/optional:1232:5: note:   template argument deduction/substitution failed:
+diagnostics/egl_ink_test.cpp:529:56: note:   'std::array<std::array<unsigned char, 4>, 8192>' is not derived from 'const std::optional<_Tp>'
+  529 |     check(ipTestRenderPublishedViewport(92)&&pixels()==previous,"old complete scene retained across partial upload");
+      |                                                        ^~~~~~~~
+/usr/include/c++/14/optional:1360:5: note: candidate: 'template<class _Tp, class _Up> constexpr std::__optional_eq_t<_Tp, _Up> std::operator==(const optional<_Tp>&, const _Up&)'
+ 1360 |     operator==(const optional<_Tp>& __lhs, const _Up& __rhs)
+      |     ^~~~~~~~
+/usr/include/c++/14/optional:1360:5: note:   template argument deduction/substitution failed:
+diagnostics/egl_ink_test.cpp:529:56: note:   'std::array<std::array<unsigned char, 4>, 8192>' is not derived from 'const std::optional<_Tp>'
+  529 |     check(ipTestRenderPublishedViewport(92)&&pixels()==previous,"old complete scene retained across partial upload");
+      |                                                        ^~~~~~~~
+/usr/include/c++/14/optional:1366:5: note: candidate: 'template<class _Tp, class _Up> constexpr std::__optional_eq_t<_Up, _Tp> std::operator==(const _Up&, const optional<_Tp>&)'
+ 1366 |     operator==(const _Up& __lhs, const optional<_Tp>& __rhs)
+      |     ^~~~~~~~
+/usr/include/c++/14/optional:1366:5: note:   template argument deduction/substitution failed:
+diagnostics/egl_ink_test.cpp:529:56: note:   mismatched types 'const std::optional<_Tp>' and 'engine::document::Id' {aka 'long int'}
+  529 |     check(ipTestRenderPublishedViewport(92)&&pixels()==previous,"old complete scene retained across partial upload");
+      |                                                        ^~~~~~~~
+In file included from /usr/include/c++/14/vector:66:
+/usr/include/c++/14/bits/stl_vector.h:2050:5: note: candidate: 'template<class _Tp, class _Alloc> constexpr bool std::operator==(const vector<_Tp, _Alloc>&, const vector<_Tp, _Alloc>&)'
+ 2050 |     operator==(const vector<_Tp, _Alloc>& __x, const vector<_Tp, _Alloc>& __y)
+      |     ^~~~~~~~
+/usr/include/c++/14/bits/stl_vector.h:2050:5: note:   template argument deduction/substitution failed:
+diagnostics/egl_ink_test.cpp:529:56: note:   'std::array<std::array<unsigned char, 4>, 8192>' is not derived from 'const std::vector<_Tp, _Alloc>'
+  529 |     check(ipTestRenderPublishedViewport(92)&&pixels()==previous,"old complete scene retained across partial upload");
+      |                                                        ^~~~~~~~
+In file included from /usr/include/c++/14/deque:66,
+                 from app/src/main/cpp/document/document.hpp:7:
+/usr/include/c++/14/bits/stl_deque.h:2294:5: note: candidate: 'template<class _Tp, class _Alloc> bool std::operator==(const deque<_Tp, _Alloc>&, const deque<_Tp, _Alloc>&)'
+ 2294 |     operator==(const deque<_Tp, _Alloc>& __x, const deque<_Tp, _Alloc>& __y)
+      |     ^~~~~~~~
+/usr/include/c++/14/bits/stl_deque.h:2294:5: note:   template argument deduction/substitution failed:
+diagnostics/egl_ink_test.cpp:529:56: note:   'std::array<std::array<unsigned char, 4>, 8192>' is not derived from 'const std::deque<_Tp, _Alloc>'
+  529 |     check(ipTestRenderPublishedViewport(92)&&pixels()==previous,"old complete scene retained across partial upload");
+      |                                                        ^~~~~~~~
+In file included from /usr/include/c++/14/map:63,
+                 from app/src/main/cpp/document/document.hpp:8:
+/usr/include/c++/14/bits/stl_map.h:1512:5: note: candidate: 'template<class _Key, class _Tp, class _Compare, class _Alloc> bool std::operator==(const map<_Key, _Tp, _Compare, _Allocator>&, const map<_Key, _Tp, _Compare, _Allocator>&)'
+ 1512 |     operator==(const map<_Key, _Tp, _Compare, _Alloc>& __x,
+      |     ^~~~~~~~
+/usr/include/c++/14/bits/stl_map.h:1512:5: note:   template argument deduction/substitution failed:
+diagnostics/egl_ink_test.cpp:529:56: note:   'std::array<std::array<unsigned char, 4>, 8192>' is not derived from 'const std::map<_Key, _Tp, _Compare, _Allocator>'
+  529 |     check(ipTestRenderPublishedViewport(92)&&pixels()==previous,"old complete scene retained across partial upload");
+      |                                                        ^~~~~~~~
+In file included from /usr/include/c++/14/map:64:
+/usr/include/c++/14/bits/stl_multimap.h:1134:5: note: candidate: 'template<class _Key, class _Tp, class _Compare, class _Alloc> bool std::operator==(const multimap<_Key, _Tp, _Compare, _Allocator>&, const multimap<_Key, _Tp, _Compare, _Allocator>&)'
+ 1134 |     operator==(const multimap<_Key, _Tp, _Compare, _Alloc>& __x,
+      |     ^~~~~~~~
+/usr/include/c++/14/bits/stl_multimap.h:1134:5: note:   template argument deduction/substitution failed:
+diagnostics/egl_ink_test.cpp:529:56: note:   'std::array<std::array<unsigned char, 4>, 8192>' is not derived from 'const std::multimap<_Key, _Tp, _Compare, _Allocator>'
+  529 |     check(ipTestRenderPublishedViewport(92)&&pixels()==previous,"old complete scene retained across partial upload");
+      |                                                        ^~~~~~~~
+/usr/include/c++/14/bits/basic_string.h:3755:5: note: candidate: 'template<class _CharT, class _Traits, class _Alloc> constexpr bool std::operator==(const __cxx11::basic_string<_CharT, _Traits, _Allocator>&, const __cxx11::basic_string<_CharT, _Traits, _Allocator>&)'
+ 3755 |     operator==(const basic_string<_CharT, _Traits, _Alloc>& __lhs,
+      |     ^~~~~~~~
+/usr/include/c++/14/bits/basic_string.h:3755:5: note:   template argument deduction/substitution failed:
+diagnostics/egl_ink_test.cpp:529:56: note:   'std::array<std::array<unsigned char, 4>, 8192>' is not derived from 'const std::__cxx11::basic_string<_CharT, _Traits, _Allocator>'
+  529 |     check(ipTestRenderPublishedViewport(92)&&pixels()==previous,"old complete scene retained across partial upload");
+      |                                                        ^~~~~~~~
+In file included from /usr/include/c++/14/bits/locale_facets.h:48,
+                 from /usr/include/c++/14/bits/basic_ios.h:37,
+                 from /usr/include/c++/14/ios:46:
+/usr/include/c++/14/bits/streambuf_iterator.h:234:5: note: candidate: 'template<class _CharT, class _Traits> bool std::operator==(const istreambuf_iterator<_CharT, _Traits>&, const istreambuf_iterator<_CharT, _Traits>&)'
+  234 |     operator==(const istreambuf_iterator<_CharT, _Traits>& __a,
+      |     ^~~~~~~~
+/usr/include/c++/14/bits/streambuf_iterator.h:234:5: note:   template argument deduction/substitution failed:
+diagnostics/egl_ink_test.cpp:529:56: note:   'std::array<std::array<unsigned char, 4>, 8192>' is not derived from 'const std::istreambuf_iterator<_CharT, _Traits>'
+  529 |     check(ipTestRenderPublishedViewport(92)&&pixels()==previous,"old complete scene retained across partial upload");
+      |                                                        ^~~~~~~~
+/usr/include/c++/14/variant:1273:18: note: candidate: 'constexpr bool std::operator==(monostate, monostate)'
+ 1273 |   constexpr bool operator==(monostate, monostate) noexcept { return true; }
+      |                  ^~~~~~~~
+/usr/include/c++/14/variant:1273:29: note:   no known conversion for argument 1 from 'std::array<std::array<unsigned char, 4>, 8192>' to 'std::monostate'
+ 1273 |   constexpr bool operator==(monostate, monostate) noexcept { return true; }
+      |                             ^~~~~~~~~
+/usr/include/c++/14/system_error:449:3: note: candidate: 'bool std::operator==(const error_code&, const error_code&)'
+  449 |   operator==(const error_code& __lhs, const error_code& __rhs) noexcept
+      |   ^~~~~~~~
+/usr/include/c++/14/system_error:449:32: note:   no known conversion for argument 1 from 'std::array<std::array<unsigned char, 4>, 8192>' to 'const std::error_code&'
+  449 |   operator==(const error_code& __lhs, const error_code& __rhs) noexcept
+      |              ~~~~~~~~~~~~~~~~~~^~~~~
+/usr/include/c++/14/system_error:480:3: note: candidate: 'bool std::operator==(const error_condition&, const error_condition&)'
+  480 |   operator==(const error_condition& __lhs,
+      |   ^~~~~~~~
+/usr/include/c++/14/system_error:480:37: note:   no known conversion for argument 1 from 'std::array<std::array<unsigned char, 4>, 8192>' to 'const std::error_condition&'
+  480 |   operator==(const error_condition& __lhs,
+      |              ~~~~~~~~~~~~~~~~~~~~~~~^~~~~
+In file included from /usr/include/c++/14/stop_token:40,
+                 from /usr/include/c++/14/thread:42,
+                 from diagnostics/egl_ink_test.cpp:36:
+/usr/include/c++/14/bits/std_thread.h:333:3: note: candidate: 'bool std::operator==(thread::id, thread::id)'
+  333 |   operator==(thread::id __x, thread::id __y) noexcept
+      |   ^~~~~~~~
+/usr/include/c++/14/bits/std_thread.h:333:25: note:   no known conversion for argument 1 from 'std::array<std::array<unsigned char, 4>, 8192>' to 'std::thread::id'
+  333 |   operator==(thread::id __x, thread::id __y) noexcept
+      |              ~~~~~~~~~~~^~~
+diagnostics/egl_ink_test.cpp:531:54: error: no match for 'operator==' (operand types are 'std::array<std::array<unsigned char, 4>, 8192>' and 'engine::document::Id' {aka 'long int'})
+  531 |     check(ipTestRenderPublishedViewport(92)&&pixels()==previous,"cancel retains old complete scene");
+      |                                              ~~~~~~~~^~~~~~~~~~
+      |                                                    |   |
+      |                                                    |   engine::document::Id {aka long int}
+      |                                                    std::array<std::array<unsigned char, 4>, 8192>
+/usr/include/c++/14/bits/stl_pair.h:1010:5: note: candidate: 'template<class _T1, class _T2, class _U1, class _U2> constexpr bool std::operator==(const pair<_T1, _T2>&, const pair<_U1, _U2>&)' (reversed)
+ 1010 |     operator==(const pair<_T1, _T2>& __x, const pair<_U1, _U2>& __y)
+      |     ^~~~~~~~
+/usr/include/c++/14/bits/stl_pair.h:1010:5: note:   template argument deduction/substitution failed:
+diagnostics/egl_ink_test.cpp:531:56: note:   mismatched types 'const std::pair<_T1, _T2>' and 'engine::document::Id' {aka 'long int'}
+  531 |     check(ipTestRenderPublishedViewport(92)&&pixels()==previous,"cancel retains old complete scene");
+      |                                                        ^~~~~~~~
+/usr/include/c++/14/bits/stl_iterator.h:527:5: note: candidate: 'template<class _IteratorL, class _IteratorR> constexpr bool std::operator==(const reverse_iterator<_IteratorL>&, const reverse_iterator<_IteratorR>&) requires requires{{std::operator==::__x->base() == std::operator==::__y->base()} -> decltype(auto) [requires std::convertible_to<<placeholder>, bool>];}' (reversed)
+  527 |     operator==(const reverse_iterator<_IteratorL>& __x,
+      |     ^~~~~~~~
+/usr/include/c++/14/bits/stl_iterator.h:527:5: note:   template argument deduction/substitution failed:
+diagnostics/egl_ink_test.cpp:531:56: note:   mismatched types 'const std::reverse_iterator<_IteratorL>' and 'engine::document::Id' {aka 'long int'}
+  531 |     check(ipTestRenderPublishedViewport(92)&&pixels()==previous,"cancel retains old complete scene");
+      |                                                        ^~~~~~~~
+/usr/include/c++/14/bits/stl_iterator.h:1667:5: note: candidate: 'template<class _IteratorL, class _IteratorR> constexpr bool std::operator==(const move_iterator<_IteratorL>&, const move_iterator<_IteratorR>&) requires requires{{std::operator==::__x->base() == std::operator==::__y->base()} -> decltype(auto) [requires std::convertible_to<<placeholder>, bool>];}' (reversed)
+ 1667 |     operator==(const move_iterator<_IteratorL>& __x,
+      |     ^~~~~~~~
+/usr/include/c++/14/bits/stl_iterator.h:1667:5: note:   template argument deduction/substitution failed:
+diagnostics/egl_ink_test.cpp:531:56: note:   mismatched types 'const std::move_iterator<_IteratorL>' and 'engine::document::Id' {aka 'long int'}
+  531 |     check(ipTestRenderPublishedViewport(92)&&pixels()==previous,"cancel retains old complete scene");
+      |                                                        ^~~~~~~~
+/usr/include/c++/14/string_view:612:5: note: candidate: 'template<class _CharT, class _Traits> constexpr bool std::operator==(basic_string_view<_CharT, _Traits>, type_identity_t<basic_string_view<_CharT, _Traits> >)' (reversed)
+  612 |     operator==(basic_string_view<_CharT, _Traits> __x,
+      |     ^~~~~~~~
+/usr/include/c++/14/string_view:612:5: note:   template argument deduction/substitution failed:
+diagnostics/egl_ink_test.cpp:531:56: note:   mismatched types 'std::basic_string_view<_CharT, _Traits>' and 'long int'
+  531 |     check(ipTestRenderPublishedViewport(92)&&pixels()==previous,"cancel retains old complete scene");
+      |                                                        ^~~~~~~~
+/usr/include/c++/14/optional:1292:5: note: candidate: 'template<class _Tp> constexpr bool std::operator==(const optional<_Tp>&, nullopt_t)' (reversed)
+ 1292 |     operator==(const optional<_Tp>& __lhs, nullopt_t) noexcept
+      |     ^~~~~~~~
+/usr/include/c++/14/optional:1292:5: note:   template argument deduction/substitution failed:
+diagnostics/egl_ink_test.cpp:531:56: note:   mismatched types 'const std::optional<_Tp>' and 'engine::document::Id' {aka 'long int'}
+  531 |     check(ipTestRenderPublishedViewport(92)&&pixels()==previous,"cancel retains old complete scene");
+      |                                                        ^~~~~~~~
+/usr/include/c++/14/bits/allocator.h:235:5: note: candidate: 'template<class _T1, class _T2> constexpr bool std::operator==(const allocator<_CharT>&, const allocator<_T2>&)' (reversed)
+  235 |     operator==(const allocator<_T1>&, const allocator<_T2>&)
+      |     ^~~~~~~~
+/usr/include/c++/14/bits/allocator.h:235:5: note:   template argument deduction/substitution failed:
+diagnostics/egl_ink_test.cpp:531:56: note:   mismatched types 'const std::allocator<_CharT>' and 'engine::document::Id' {aka 'long int'}
+  531 |     check(ipTestRenderPublishedViewport(92)&&pixels()==previous,"cancel retains old complete scene");
+      |                                                        ^~~~~~~~
+/usr/include/c++/14/tuple:2558:5: note: candidate: 'template<class ... _TElements, class ... _UElements> constexpr bool std::operator==(const tuple<_UTypes ...>&, const tuple<_Elements ...>&)' (reversed)
+ 2558 |     operator==(const tuple<_TElements...>& __t,
+      |     ^~~~~~~~
+/usr/include/c++/14/tuple:2558:5: note:   template argument deduction/substitution failed:
+diagnostics/egl_ink_test.cpp:531:56: note:   mismatched types 'const std::tuple<_UTypes ...>' and 'engine::document::Id' {aka 'long int'}
+  531 |     check(ipTestRenderPublishedViewport(92)&&pixels()==previous,"cancel retains old complete scene");
+      |                                                        ^~~~~~~~
+/usr/include/c++/14/bits/basic_string.h:3772:5: note: candidate: 'template<class _CharT, class _Traits, class _Alloc> constexpr bool std::operator==(const __cxx11::basic_string<_CharT, _Traits, _Allocator>&, const _CharT*)' (reversed)
+ 3772 |     operator==(const basic_string<_CharT, _Traits, _Alloc>& __lhs,
+      |     ^~~~~~~~
+/usr/include/c++/14/bits/basic_string.h:3772:5: note:   template argument deduction/substitution failed:
+diagnostics/egl_ink_test.cpp:531:56: note:   mismatched types 'const std::__cxx11::basic_string<_CharT, _Traits, _Allocator>' and 'engine::document::Id' {aka 'long int'}
+  531 |     check(ipTestRenderPublishedViewport(92)&&pixels()==previous,"cancel retains old complete scene");
+      |                                                        ^~~~~~~~
+/usr/include/c++/14/bits/unique_ptr.h:838:5: note: candidate: 'template<class _Tp, class _Dp, class _Up, class _Ep> bool std::operator==(const unique_ptr<_Tp, _Dp>&, const unique_ptr<_Up, _Ep>&)' (reversed)
+  838 |     operator==(const unique_ptr<_Tp, _Dp>& __x,
+      |     ^~~~~~~~
+/usr/include/c++/14/bits/unique_ptr.h:838:5: note:   template argument deduction/substitution failed:
+diagnostics/egl_ink_test.cpp:531:56: note:   mismatched types 'const std::unique_ptr<_Tp, _Dp>' and 'engine::document::Id' {aka 'long int'}
+  531 |     check(ipTestRenderPublishedViewport(92)&&pixels()==previous,"cancel retains old complete scene");
+      |                                                        ^~~~~~~~
+/usr/include/c++/14/bits/unique_ptr.h:846:5: note: candidate: 'template<class _Tp, class _Dp> bool std::operator==(const unique_ptr<_Tp, _Dp>&, nullptr_t)' (reversed)
+  846 |     operator==(const unique_ptr<_Tp, _Dp>& __x, nullptr_t) noexcept
+      |     ^~~~~~~~
+/usr/include/c++/14/bits/unique_ptr.h:846:5: note:   template argument deduction/substitution failed:
+diagnostics/egl_ink_test.cpp:531:56: note:   mismatched types 'const std::unique_ptr<_Tp, _Dp>' and 'engine::document::Id' {aka 'long int'}
+  531 |     check(ipTestRenderPublishedViewport(92)&&pixels()==previous,"cancel retains old complete scene");
+      |                                                        ^~~~~~~~
+/usr/include/c++/14/bits/shared_ptr_base.h:1797:5: note: candidate: 'template<class _Tp1, class _Tp2, __gnu_cxx::_Lock_policy _Lp> bool std::operator==(const __shared_ptr<_Tp1, _Lp>&, const __shared_ptr<_Tp2, _Lp>&)' (reversed)
+ 1797 |     operator==(const __shared_ptr<_Tp1, _Lp>& __a,
+      |     ^~~~~~~~
+/usr/include/c++/14/bits/shared_ptr_base.h:1797:5: note:   template argument deduction/substitution failed:
+diagnostics/egl_ink_test.cpp:531:56: note:   mismatched types 'const std::__shared_ptr<_Tp1, _Lp>' and 'engine::document::Id' {aka 'long int'}
+  531 |     check(ipTestRenderPublishedViewport(92)&&pixels()==previous,"cancel retains old complete scene");
+      |                                                        ^~~~~~~~
+/usr/include/c++/14/bits/shared_ptr_base.h:1803:5: note: candidate: 'template<class _Tp, __gnu_cxx::_Lock_policy _Lp> bool std::operator==(const __shared_ptr<_Tp, _Lp>&, nullptr_t)' (reversed)
+ 1803 |     operator==(const __shared_ptr<_Tp, _Lp>& __a, nullptr_t) noexcept
+      |     ^~~~~~~~
+/usr/include/c++/14/bits/shared_ptr_base.h:1803:5: note:   template argument deduction/substitution failed:
+diagnostics/egl_ink_test.cpp:531:56: note:   mismatched types 'const std::__shared_ptr<_Tp, _Lp>' and 'engine::document::Id' {aka 'long int'}
+  531 |     check(ipTestRenderPublishedViewport(92)&&pixels()==previous,"cancel retains old complete scene");
+      |                                                        ^~~~~~~~
+/usr/include/c++/14/bits/shared_ptr.h:554:5: note: candidate: 'template<class _Tp, class _Up> bool std::operator==(const shared_ptr<_Tp>&, const shared_ptr<_Tp>&)' (reversed)
+  554 |     operator==(const shared_ptr<_Tp>& __a, const shared_ptr<_Up>& __b) noexcept
+      |     ^~~~~~~~
+/usr/include/c++/14/bits/shared_ptr.h:554:5: note:   template argument deduction/substitution failed:
+diagnostics/egl_ink_test.cpp:531:56: note:   mismatched types 'const std::shared_ptr<_Tp>' and 'engine::document::Id' {aka 'long int'}
+  531 |     check(ipTestRenderPublishedViewport(92)&&pixels()==previous,"cancel retains old complete scene");
+      |                                                        ^~~~~~~~
+/usr/include/c++/14/bits/shared_ptr.h:560:5: note: candidate: 'template<class _Tp> bool std::operator==(const shared_ptr<_Tp>&, nullptr_t)' (reversed)
+  560 |     operator==(const shared_ptr<_Tp>& __a, nullptr_t) noexcept
+      |     ^~~~~~~~
+/usr/include/c++/14/bits/shared_ptr.h:560:5: note:   template argument deduction/substitution failed:
+diagnostics/egl_ink_test.cpp:531:56: note:   mismatched types 'const std::shared_ptr<_Tp>' and 'engine::document::Id' {aka 'long int'}
+  531 |     check(ipTestRenderPublishedViewport(92)&&pixels()==previous,"cancel retains old complete scene");
+      |                                                        ^~~~~~~~
+/usr/include/c++/14/system_error:465:3: note: candidate: 'bool std::operator==(const error_code&, const error_condition&)' (reversed)
+  465 |   operator==(const error_code& __lhs, const error_condition& __rhs) noexcept
+      |   ^~~~~~~~
+/usr/include/c++/14/system_error:465:32: note:   no known conversion for argument 1 from 'engine::document::Id' {aka 'long int'} to 'const std::error_code&'
+  465 |   operator==(const error_code& __lhs, const error_condition& __rhs) noexcept
+      |              ~~~~~~~~~~~~~~~~~~^~~~~
+/usr/include/c++/14/bits/stl_iterator.h:586:5: note: candidate: 'template<class _Iterator> constexpr bool std::operator==(const reverse_iterator<_IteratorL>&, const reverse_iterator<_IteratorL>&) requires requires{{std::operator==::__x->base() == std::operator==::__y->base()} -> decltype(auto) [requires std::convertible_to<<placeholder>, bool>];}'
+  586 |     operator==(const reverse_iterator<_Iterator>& __x,
+      |     ^~~~~~~~
+/usr/include/c++/14/bits/stl_iterator.h:586:5: note:   template argument deduction/substitution failed:
+diagnostics/egl_ink_test.cpp:531:56: note:   'std::array<std::array<unsigned char, 4>, 8192>' is not derived from 'const std::reverse_iterator<_IteratorL>'
+  531 |     check(ipTestRenderPublishedViewport(92)&&pixels()==previous,"cancel retains old complete scene");
+      |                                                        ^~~~~~~~
+/usr/include/c++/14/bits/stl_iterator.h:1737:5: note: candidate: 'template<class _Iterator> constexpr bool std::operator==(const move_iterator<_IteratorL>&, const move_iterator<_IteratorL>&)'
+ 1737 |     operator==(const move_iterator<_Iterator>& __x,
+      |     ^~~~~~~~
+/usr/include/c++/14/bits/stl_iterator.h:1737:5: note:   template argument deduction/substitution failed:
+diagnostics/egl_ink_test.cpp:531:56: note:   'std::array<std::array<unsigned char, 4>, 8192>' is not derived from 'const std::move_iterator<_IteratorL>'
+  531 |     check(ipTestRenderPublishedViewport(92)&&pixels()==previous,"cancel retains old complete scene");
+      |                                                        ^~~~~~~~
+/usr/include/c++/14/array:303:5: note: candidate: 'template<class _Tp, long unsigned int _Nm> constexpr bool std::operator==(const array<_Tp, _Nm>&, const array<_Tp, _Nm>&)'
+  303 |     operator==(const array<_Tp, _Nm>& __one, const array<_Tp, _Nm>& __two)
+      |     ^~~~~~~~
+/usr/include/c++/14/array:303:5: note:   template argument deduction/substitution failed:
+diagnostics/egl_ink_test.cpp:531:56: note:   mismatched types 'const std::array<_Tp, _Nm>' and 'engine::document::Id' {aka 'long int'}
+  531 |     check(ipTestRenderPublishedViewport(92)&&pixels()==previous,"cancel retains old complete scene");
+      |                                                        ^~~~~~~~
+/usr/include/c++/14/bits/postypes.h:192:5: note: candidate: 'template<class _StateT> bool std::operator==(const fpos<_StateT>&, const fpos<_StateT>&)'
+  192 |     operator==(const fpos<_StateT>& __lhs, const fpos<_StateT>& __rhs)
+      |     ^~~~~~~~
+/usr/include/c++/14/bits/postypes.h:192:5: note:   template argument deduction/substitution failed:
+diagnostics/egl_ink_test.cpp:531:56: note:   'std::array<std::array<unsigned char, 4>, 8192>' is not derived from 'const std::fpos<_StateT>'
+  531 |     check(ipTestRenderPublishedViewport(92)&&pixels()==previous,"cancel retains old complete scene");
+      |                                                        ^~~~~~~~
+/usr/include/c++/14/variant:1266:3: note: candidate: 'template<class ... _Types> constexpr bool std::operator==(const variant<_Types ...>&, const variant<_Types ...>&)'
+ 1266 |   _VARIANT_RELATION_FUNCTION_TEMPLATE(==, equal)
+      |   ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+/usr/include/c++/14/variant:1266:3: note:   template argument deduction/substitution failed:
+diagnostics/egl_ink_test.cpp:531:56: note:   'std::array<std::array<unsigned char, 4>, 8192>' is not derived from 'const std::variant<_Types ...>'
+  531 |     check(ipTestRenderPublishedViewport(92)&&pixels()==previous,"cancel retains old complete scene");
+      |                                                        ^~~~~~~~
+/usr/include/c++/14/optional:1232:5: note: candidate: 'template<class _Tp, class _Up> constexpr std::__optional_eq_t<_Tp, _Up> std::operator==(const optional<_Tp>&, const optional<_Up>&)'
+ 1232 |     operator==(const optional<_Tp>& __lhs, const optional<_Up>& __rhs)
+      |     ^~~~~~~~
+/usr/include/c++/14/optional:1232:5: note:   template argument deduction/substitution failed:
+diagnostics/egl_ink_test.cpp:531:56: note:   'std::array<std::array<unsigned char, 4>, 8192>' is not derived from 'const std::optional<_Tp>'
+  531 |     check(ipTestRenderPublishedViewport(92)&&pixels()==previous,"cancel retains old complete scene");
+      |                                                        ^~~~~~~~
+/usr/include/c++/14/optional:1360:5: note: candidate: 'template<class _Tp, class _Up> constexpr std::__optional_eq_t<_Tp, _Up> std::operator==(const optional<_Tp>&, const _Up&)'
+ 1360 |     operator==(const optional<_Tp>& __lhs, const _Up& __rhs)
+      |     ^~~~~~~~
+/usr/include/c++/14/optional:1360:5: note:   template argument deduction/substitution failed:
+diagnostics/egl_ink_test.cpp:531:56: note:   'std::array<std::array<unsigned char, 4>, 8192>' is not derived from 'const std::optional<_Tp>'
+  531 |     check(ipTestRenderPublishedViewport(92)&&pixels()==previous,"cancel retains old complete scene");
+      |                                                        ^~~~~~~~
+/usr/include/c++/14/optional:1366:5: note: candidate: 'template<class _Tp, class _Up> constexpr std::__optional_eq_t<_Up, _Tp> std::operator==(const _Up&, const optional<_Tp>&)'
+ 1366 |     operator==(const _Up& __lhs, const optional<_Tp>& __rhs)
+      |     ^~~~~~~~
+/usr/include/c++/14/optional:1366:5: note:   template argument deduction/substitution failed:
+diagnostics/egl_ink_test.cpp:531:56: note:   mismatched types 'const std::optional<_Tp>' and 'engine::document::Id' {aka 'long int'}
+  531 |     check(ipTestRenderPublishedViewport(92)&&pixels()==previous,"cancel retains old complete scene");
+      |                                                        ^~~~~~~~
+/usr/include/c++/14/bits/stl_vector.h:2050:5: note: candidate: 'template<class _Tp, class _Alloc> constexpr bool std::operator==(const vector<_Tp, _Alloc>&, const vector<_Tp, _Alloc>&)'
+ 2050 |     operator==(const vector<_Tp, _Alloc>& __x, const vector<_Tp, _Alloc>& __y)
+      |     ^~~~~~~~
+/usr/include/c++/14/bits/stl_vector.h:2050:5: note:   template argument deduction/substitution failed:
+diagnostics/egl_ink_test.cpp:531:56: note:   'std::array<std::array<unsigned char, 4>, 8192>' is not derived from 'const std::vector<_Tp, _Alloc>'
+  531 |     check(ipTestRenderPublishedViewport(92)&&pixels()==previous,"cancel retains old complete scene");
+      |                                                        ^~~~~~~~
+/usr/include/c++/14/bits/stl_deque.h:2294:5: note: candidate: 'template<class _Tp, class _Alloc> bool std::operator==(const deque<_Tp, _Alloc>&, const deque<_Tp, _Alloc>&)'
+ 2294 |     operator==(const deque<_Tp, _Alloc>& __x, const deque<_Tp, _Alloc>& __y)
+      |     ^~~~~~~~
+/usr/include/c++/14/bits/stl_deque.h:2294:5: note:   template argument deduction/substitution failed:
+diagnostics/egl_ink_test.cpp:531:56: note:   'std::array<std::array<unsigned char, 4>, 8192>' is not derived from 'const std::deque<_Tp, _Alloc>'
+  531 |     check(ipTestRenderPublishedViewport(92)&&pixels()==previous,"cancel retains old complete scene");
+      |                                                        ^~~~~~~~
+/usr/include/c++/14/bits/stl_map.h:1512:5: note: candidate: 'template<class _Key, class _Tp, class _Compare, class _Alloc> bool std::operator==(const map<_Key, _Tp, _Compare, _Allocator>&, const map<_Key, _Tp, _Compare, _Allocator>&)'
+ 1512 |     operator==(const map<_Key, _Tp, _Compare, _Alloc>& __x,
+      |     ^~~~~~~~
+/usr/include/c++/14/bits/stl_map.h:1512:5: note:   template argument deduction/substitution failed:
+diagnostics/egl_ink_test.cpp:531:56: note:   'std::array<std::array<unsigned char, 4>, 8192>' is not derived from 'const std::map<_Key, _Tp, _Compare, _Allocator>'
+  531 |     check(ipTestRenderPublishedViewport(92)&&pixels()==previous,"cancel retains old complete scene");
+      |                                                        ^~~~~~~~
+/usr/include/c++/14/bits/stl_multimap.h:1134:5: note: candidate: 'template<class _Key, class _Tp, class _Compare, class _Alloc> bool std::operator==(const multimap<_Key, _Tp, _Compare, _Allocator>&, const multimap<_Key, _Tp, _Compare, _Allocator>&)'
+ 1134 |     operator==(const multimap<_Key, _Tp, _Compare, _Alloc>& __x,
+      |     ^~~~~~~~
+/usr/include/c++/14/bits/stl_multimap.h:1134:5: note:   template argument deduction/substitution failed:
+diagnostics/egl_ink_test.cpp:531:56: note:   'std::array<std::array<unsigned char, 4>, 8192>' is not derived from 'const std::multimap<_Key, _Tp, _Compare, _Allocator>'
+  531 |     check(ipTestRenderPublishedViewport(92)&&pixels()==previous,"cancel retains old complete scene");
+      |                                                        ^~~~~~~~
+/usr/include/c++/14/bits/basic_string.h:3755:5: note: candidate: 'template<class _CharT, class _Traits, class _Alloc> constexpr bool std::operator==(const __cxx11::basic_string<_CharT, _Traits, _Allocator>&, const __cxx11::basic_string<_CharT, _Traits, _Allocator>&)'
+ 3755 |     operator==(const basic_string<_CharT, _Traits, _Alloc>& __lhs,
+      |     ^~~~~~~~
+/usr/include/c++/14/bits/basic_string.h:3755:5: note:   template argument deduction/substitution failed:
+diagnostics/egl_ink_test.cpp:531:56: note:   'std::array<std::array<unsigned char, 4>, 8192>' is not derived from 'const std::__cxx11::basic_string<_CharT, _Traits, _Allocator>'
+  531 |     check(ipTestRenderPublishedViewport(92)&&pixels()==previous,"cancel retains old complete scene");
+      |                                                        ^~~~~~~~
+/usr/include/c++/14/bits/streambuf_iterator.h:234:5: note: candidate: 'template<class _CharT, class _Traits> bool std::operator==(const istreambuf_iterator<_CharT, _Traits>&, const istreambuf_iterator<_CharT, _Traits>&)'
+  234 |     operator==(const istreambuf_iterator<_CharT, _Traits>& __a,
+      |     ^~~~~~~~
+/usr/include/c++/14/bits/streambuf_iterator.h:234:5: note:   template argument deduction/substitution failed:
+diagnostics/egl_ink_test.cpp:531:56: note:   'std::array<std::array<unsigned char, 4>, 8192>' is not derived from 'const std::istreambuf_iterator<_CharT, _Traits>'
+  531 |     check(ipTestRenderPublishedViewport(92)&&pixels()==previous,"cancel retains old complete scene");
+      |                                                        ^~~~~~~~
+/usr/include/c++/14/variant:1273:18: note: candidate: 'constexpr bool std::operator==(monostate, monostate)'
+ 1273 |   constexpr bool operator==(monostate, monostate) noexcept { return true; }
+      |                  ^~~~~~~~
+/usr/include/c++/14/variant:1273:29: note:   no known conversion for argument 1 from 'std::array<std::array<unsigned char, 4>, 8192>' to 'std::monostate'
+ 1273 |   constexpr bool operator==(monostate, monostate) noexcept { return true; }
+      |                             ^~~~~~~~~
+/usr/include/c++/14/system_error:449:3: note: candidate: 'bool std::operator==(const error_code&, const error_code&)'
+  449 |   operator==(const error_code& __lhs, const error_code& __rhs) noexcept
+      |   ^~~~~~~~
+/usr/include/c++/14/system_error:449:32: note:   no known conversion for argument 1 from 'std::array<std::array<unsigned char, 4>, 8192>' to 'const std::error_code&'
+  449 |   operator==(const error_code& __lhs, const error_code& __rhs) noexcept
+      |              ~~~~~~~~~~~~~~~~~~^~~~~
+/usr/include/c++/14/system_error:480:3: note: candidate: 'bool std::operator==(const error_condition&, const error_condition&)'
+  480 |   operator==(const error_condition& __lhs,
+      |   ^~~~~~~~
+/usr/include/c++/14/system_error:480:37: note:   no known conversion for argument 1 from 'std::array<std::array<unsigned char, 4>, 8192>' to 'const std::error_condition&'
+  480 |   operator==(const error_condition& __lhs,
+      |              ~~~~~~~~~~~~~~~~~~~~~~~^~~~~
+/usr/include/c++/14/bits/std_thread.h:333:3: note: candidate: 'bool std::operator==(thread::id, thread::id)'
+  333 |   operator==(thread::id __x, thread::id __y) noexcept
+      |   ^~~~~~~~
+/usr/include/c++/14/bits/std_thread.h:333:25: note:   no known conversion for argument 1 from 'std::array<std::array<unsigned char, 4>, 8192>' to 'std::thread::id'
+  333 |   operator==(thread::id __x, thread::id __y) noexcept
+      |              ~~~~~~~~~~~^~~
+diagnostics/egl_ink_test.cpp:534:90: error: no match for 'operator==' (operand types are 'std::array<std::array<unsigned char, 4>, 8192>' and 'engine::document::Id' {aka 'long int'})
+  534 |     check(!ipTestRenderPublishedViewport(93)&&ipTestRenderPublishedViewport(92)&&pixels()==previous,"no premature document switch");
+      |                                                                                  ~~~~~~~~^~~~~~~~~~
+      |                                                                                        |   |
+      |                                                                                        |   engine::document::Id {aka long int}
+      |                                                                                        std::array<std::array<unsigned char, 4>, 8192>
+/usr/include/c++/14/bits/stl_pair.h:1010:5: note: candidate: 'template<class _T1, class _T2, class _U1, class _U2> constexpr bool std::operator==(const pair<_T1, _T2>&, const pair<_U1, _U2>&)' (reversed)
+ 1010 |     operator==(const pair<_T1, _T2>& __x, const pair<_U1, _U2>& __y)
+      |     ^~~~~~~~
+/usr/include/c++/14/bits/stl_pair.h:1010:5: note:   template argument deduction/substitution failed:
+diagnostics/egl_ink_test.cpp:534:92: note:   mismatched types 'const std::pair<_T1, _T2>' and 'engine::document::Id' {aka 'long int'}
+  534 |     check(!ipTestRenderPublishedViewport(93)&&ipTestRenderPublishedViewport(92)&&pixels()==previous,"no premature document switch");
+      |                                                                                            ^~~~~~~~
+/usr/include/c++/14/bits/stl_iterator.h:527:5: note: candidate: 'template<class _IteratorL, class _IteratorR> constexpr bool std::operator==(const reverse_iterator<_IteratorL>&, const reverse_iterator<_IteratorR>&) requires requires{{std::operator==::__x->base() == std::operator==::__y->base()} -> decltype(auto) [requires std::convertible_to<<placeholder>, bool>];}' (reversed)
+  527 |     operator==(const reverse_iterator<_IteratorL>& __x,
+      |     ^~~~~~~~
+/usr/include/c++/14/bits/stl_iterator.h:527:5: note:   template argument deduction/substitution failed:
+diagnostics/egl_ink_test.cpp:534:92: note:   mismatched types 'const std::reverse_iterator<_IteratorL>' and 'engine::document::Id' {aka 'long int'}
+  534 |     check(!ipTestRenderPublishedViewport(93)&&ipTestRenderPublishedViewport(92)&&pixels()==previous,"no premature document switch");
+      |                                                                                            ^~~~~~~~
+/usr/include/c++/14/bits/stl_iterator.h:1667:5: note: candidate: 'template<class _IteratorL, class _IteratorR> constexpr bool std::operator==(const move_iterator<_IteratorL>&, const move_iterator<_IteratorR>&) requires requires{{std::operator==::__x->base() == std::operator==::__y->base()} -> decltype(auto) [requires std::convertible_to<<placeholder>, bool>];}' (reversed)
+ 1667 |     operator==(const move_iterator<_IteratorL>& __x,
+      |     ^~~~~~~~
+/usr/include/c++/14/bits/stl_iterator.h:1667:5: note:   template argument deduction/substitution failed:
+diagnostics/egl_ink_test.cpp:534:92: note:   mismatched types 'const std::move_iterator<_IteratorL>' and 'engine::document::Id' {aka 'long int'}
+  534 |     check(!ipTestRenderPublishedViewport(93)&&ipTestRenderPublishedViewport(92)&&pixels()==previous,"no premature document switch");
+      |                                                                                            ^~~~~~~~
+/usr/include/c++/14/string_view:612:5: note: candidate: 'template<class _CharT, class _Traits> constexpr bool std::operator==(basic_string_view<_CharT, _Traits>, type_identity_t<basic_string_view<_CharT, _Traits> >)' (reversed)
+  612 |     operator==(basic_string_view<_CharT, _Traits> __x,
+      |     ^~~~~~~~
+/usr/include/c++/14/string_view:612:5: note:   template argument deduction/substitution failed:
+diagnostics/egl_ink_test.cpp:534:92: note:   mismatched types 'std::basic_string_view<_CharT, _Traits>' and 'long int'
+  534 |     check(!ipTestRenderPublishedViewport(93)&&ipTestRenderPublishedViewport(92)&&pixels()==previous,"no premature document switch");
+      |                                                                                            ^~~~~~~~
+/usr/include/c++/14/optional:1292:5: note: candidate: 'template<class _Tp> constexpr bool std::operator==(const optional<_Tp>&, nullopt_t)' (reversed)
+ 1292 |     operator==(const optional<_Tp>& __lhs, nullopt_t) noexcept
+      |     ^~~~~~~~
+/usr/include/c++/14/optional:1292:5: note:   template argument deduction/substitution failed:
+diagnostics/egl_ink_test.cpp:534:92: note:   mismatched types 'const std::optional<_Tp>' and 'engine::document::Id' {aka 'long int'}
+  534 |     check(!ipTestRenderPublishedViewport(93)&&ipTestRenderPublishedViewport(92)&&pixels()==previous,"no premature document switch");
+      |                                                                                            ^~~~~~~~
+/usr/include/c++/14/bits/allocator.h:235:5: note: candidate: 'template<class _T1, class _T2> constexpr bool std::operator==(const allocator<_CharT>&, const allocator<_T2>&)' (reversed)
+  235 |     operator==(const allocator<_T1>&, const allocator<_T2>&)
+      |     ^~~~~~~~
+/usr/include/c++/14/bits/allocator.h:235:5: note:   template argument deduction/substitution failed:
+diagnostics/egl_ink_test.cpp:534:92: note:   mismatched types 'const std::allocator<_CharT>' and 'engine::document::Id' {aka 'long int'}
+  534 |     check(!ipTestRenderPublishedViewport(93)&&ipTestRenderPublishedViewport(92)&&pixels()==previous,"no premature document switch");
+      |                                                                                            ^~~~~~~~
+/usr/include/c++/14/tuple:2558:5: note: candidate: 'template<class ... _TElements, class ... _UElements> constexpr bool std::operator==(const tuple<_UTypes ...>&, const tuple<_Elements ...>&)' (reversed)
+ 2558 |     operator==(const tuple<_TElements...>& __t,
+      |     ^~~~~~~~
+/usr/include/c++/14/tuple:2558:5: note:   template argument deduction/substitution failed:
+diagnostics/egl_ink_test.cpp:534:92: note:   mismatched types 'const std::tuple<_UTypes ...>' and 'engine::document::Id' {aka 'long int'}
+  534 |     check(!ipTestRenderPublishedViewport(93)&&ipTestRenderPublishedViewport(92)&&pixels()==previous,"no premature document switch");
+      |                                                                                            ^~~~~~~~
+/usr/include/c++/14/bits/basic_string.h:3772:5: note: candidate: 'template<class _CharT, class _Traits, class _Alloc> constexpr bool std::operator==(const __cxx11::basic_string<_CharT, _Traits, _Allocator>&, const _CharT*)' (reversed)
+ 3772 |     operator==(const basic_string<_CharT, _Traits, _Alloc>& __lhs,
+      |     ^~~~~~~~
+/usr/include/c++/14/bits/basic_string.h:3772:5: note:   template argument deduction/substitution failed:
+diagnostics/egl_ink_test.cpp:534:92: note:   mismatched types 'const std::__cxx11::basic_string<_CharT, _Traits, _Allocator>' and 'engine::document::Id' {aka 'long int'}
+  534 |     check(!ipTestRenderPublishedViewport(93)&&ipTestRenderPublishedViewport(92)&&pixels()==previous,"no premature document switch");
+      |                                                                                            ^~~~~~~~
+/usr/include/c++/14/bits/unique_ptr.h:838:5: note: candidate: 'template<class _Tp, class _Dp, class _Up, class _Ep> bool std::operator==(const unique_ptr<_Tp, _Dp>&, const unique_ptr<_Up, _Ep>&)' (reversed)
+  838 |     operator==(const unique_ptr<_Tp, _Dp>& __x,
+      |     ^~~~~~~~
+/usr/include/c++/14/bits/unique_ptr.h:838:5: note:   template argument deduction/substitution failed:
+diagnostics/egl_ink_test.cpp:534:92: note:   mismatched types 'const std::unique_ptr<_Tp, _Dp>' and 'engine::document::Id' {aka 'long int'}
+  534 |     check(!ipTestRenderPublishedViewport(93)&&ipTestRenderPublishedViewport(92)&&pixels()==previous,"no premature document switch");
+      |                                                                                            ^~~~~~~~
+/usr/include/c++/14/bits/unique_ptr.h:846:5: note: candidate: 'template<class _Tp, class _Dp> bool std::operator==(const unique_ptr<_Tp, _Dp>&, nullptr_t)' (reversed)
+  846 |     operator==(const unique_ptr<_Tp, _Dp>& __x, nullptr_t) noexcept
+      |     ^~~~~~~~
+/usr/include/c++/14/bits/unique_ptr.h:846:5: note:   template argument deduction/substitution failed:
+diagnostics/egl_ink_test.cpp:534:92: note:   mismatched types 'const std::unique_ptr<_Tp, _Dp>' and 'engine::document::Id' {aka 'long int'}
+  534 |     check(!ipTestRenderPublishedViewport(93)&&ipTestRenderPublishedViewport(92)&&pixels()==previous,"no premature document switch");
+      |                                                                                            ^~~~~~~~
+/usr/include/c++/14/bits/shared_ptr_base.h:1797:5: note: candidate: 'template<class _Tp1, class _Tp2, __gnu_cxx::_Lock_policy _Lp> bool std::operator==(const __shared_ptr<_Tp1, _Lp>&, const __shared_ptr<_Tp2, _Lp>&)' (reversed)
+ 1797 |     operator==(const __shared_ptr<_Tp1, _Lp>& __a,
+      |     ^~~~~~~~
+/usr/include/c++/14/bits/shared_ptr_base.h:1797:5: note:   template argument deduction/substitution failed:
+diagnostics/egl_ink_test.cpp:534:92: note:   mismatched types 'const std::__shared_ptr<_Tp1, _Lp>' and 'engine::document::Id' {aka 'long int'}
+  534 |     check(!ipTestRenderPublishedViewport(93)&&ipTestRenderPublishedViewport(92)&&pixels()==previous,"no premature document switch");
+      |                                                                                            ^~~~~~~~
+/usr/include/c++/14/bits/shared_ptr_base.h:1803:5: note: candidate: 'template<class _Tp, __gnu_cxx::_Lock_policy _Lp> bool std::operator==(const __shared_ptr<_Tp, _Lp>&, nullptr_t)' (reversed)
+ 1803 |     operator==(const __shared_ptr<_Tp, _Lp>& __a, nullptr_t) noexcept
+      |     ^~~~~~~~
+/usr/include/c++/14/bits/shared_ptr_base.h:1803:5: note:   template argument deduction/substitution failed:
+diagnostics/egl_ink_test.cpp:534:92: note:   mismatched types 'const std::__shared_ptr<_Tp, _Lp>' and 'engine::document::Id' {aka 'long int'}
+  534 |     check(!ipTestRenderPublishedViewport(93)&&ipTestRenderPublishedViewport(92)&&pixels()==previous,"no premature document switch");
+      |                                                                                            ^~~~~~~~
+/usr/include/c++/14/bits/shared_ptr.h:554:5: note: candidate: 'template<class _Tp, class _Up> bool std::operator==(const shared_ptr<_Tp>&, const shared_ptr<_Tp>&)' (reversed)
+  554 |     operator==(const shared_ptr<_Tp>& __a, const shared_ptr<_Up>& __b) noexcept
+      |     ^~~~~~~~
+/usr/include/c++/14/bits/shared_ptr.h:554:5: note:   template argument deduction/substitution failed:
+diagnostics/egl_ink_test.cpp:534:92: note:   mismatched types 'const std::shared_ptr<_Tp>' and 'engine::document::Id' {aka 'long int'}
+  534 |     check(!ipTestRenderPublishedViewport(93)&&ipTestRenderPublishedViewport(92)&&pixels()==previous,"no premature document switch");
+      |                                                                                            ^~~~~~~~
+/usr/include/c++/14/bits/shared_ptr.h:560:5: note: candidate: 'template<class _Tp> bool std::operator==(const shared_ptr<_Tp>&, nullptr_t)' (reversed)
+  560 |     operator==(const shared_ptr<_Tp>& __a, nullptr_t) noexcept
+      |     ^~~~~~~~
+/usr/include/c++/14/bits/shared_ptr.h:560:5: note:   template argument deduction/substitution failed:
+diagnostics/egl_ink_test.cpp:534:92: note:   mismatched types 'const std::shared_ptr<_Tp>' and 'engine::document::Id' {aka 'long int'}
+  534 |     check(!ipTestRenderPublishedViewport(93)&&ipTestRenderPublishedViewport(92)&&pixels()==previous,"no premature document switch");
+      |                                                                                            ^~~~~~~~
+/usr/include/c++/14/system_error:465:3: note: candidate: 'bool std::operator==(const error_code&, const error_condition&)' (reversed)
+  465 |   operator==(const error_code& __lhs, const error_condition& __rhs) noexcept
+      |   ^~~~~~~~
+/usr/include/c++/14/system_error:465:32: note:   no known conversion for argument 1 from 'engine::document::Id' {aka 'long int'} to 'const std::error_code&'
+  465 |   operator==(const error_code& __lhs, const error_condition& __rhs) noexcept
+      |              ~~~~~~~~~~~~~~~~~~^~~~~
+/usr/include/c++/14/bits/stl_iterator.h:586:5: note: candidate: 'template<class _Iterator> constexpr bool std::operator==(const reverse_iterator<_IteratorL>&, const reverse_iterator<_IteratorL>&) requires requires{{std::operator==::__x->base() == std::operator==::__y->base()} -> decltype(auto) [requires std::convertible_to<<placeholder>, bool>];}'
+  586 |     operator==(const reverse_iterator<_Iterator>& __x,
+      |     ^~~~~~~~
+/usr/include/c++/14/bits/stl_iterator.h:586:5: note:   template argument deduction/substitution failed:
+diagnostics/egl_ink_test.cpp:534:92: note:   'std::array<std::array<unsigned char, 4>, 8192>' is not derived from 'const std::reverse_iterator<_IteratorL>'
+  534 |     check(!ipTestRenderPublishedViewport(93)&&ipTestRenderPublishedViewport(92)&&pixels()==previous,"no premature document switch");
+      |                                                                                            ^~~~~~~~
+/usr/include/c++/14/bits/stl_iterator.h:1737:5: note: candidate: 'template<class _Iterator> constexpr bool std::operator==(const move_iterator<_IteratorL>&, const move_iterator<_IteratorL>&)'
+ 1737 |     operator==(const move_iterator<_Iterator>& __x,
+      |     ^~~~~~~~
+/usr/include/c++/14/bits/stl_iterator.h:1737:5: note:   template argument deduction/substitution failed:
+diagnostics/egl_ink_test.cpp:534:92: note:   'std::array<std::array<unsigned char, 4>, 8192>' is not derived from 'const std::move_iterator<_IteratorL>'
+  534 |     check(!ipTestRenderPublishedViewport(93)&&ipTestRenderPublishedViewport(92)&&pixels()==previous,"no premature document switch");
+      |                                                                                            ^~~~~~~~
+/usr/include/c++/14/array:303:5: note: candidate: 'template<class _Tp, long unsigned int _Nm> constexpr bool std::operator==(const array<_Tp, _Nm>&, const array<_Tp, _Nm>&)'
+  303 |     operator==(const array<_Tp, _Nm>& __one, const array<_Tp, _Nm>& __two)
+      |     ^~~~~~~~
+/usr/include/c++/14/array:303:5: note:   template argument deduction/substitution failed:
+diagnostics/egl_ink_test.cpp:534:92: note:   mismatched types 'const std::array<_Tp, _Nm>' and 'engine::document::Id' {aka 'long int'}
+  534 |     check(!ipTestRenderPublishedViewport(93)&&ipTestRenderPublishedViewport(92)&&pixels()==previous,"no premature document switch");
+      |                                                                                            ^~~~~~~~
+/usr/include/c++/14/bits/postypes.h:192:5: note: candidate: 'template<class _StateT> bool std::operator==(const fpos<_StateT>&, const fpos<_StateT>&)'
+  192 |     operator==(const fpos<_StateT>& __lhs, const fpos<_StateT>& __rhs)
+      |     ^~~~~~~~
+/usr/include/c++/14/bits/postypes.h:192:5: note:   template argument deduction/substitution failed:
+diagnostics/egl_ink_test.cpp:534:92: note:   'std::array<std::array<unsigned char, 4>, 8192>' is not derived from 'const std::fpos<_StateT>'
+  534 |     check(!ipTestRenderPublishedViewport(93)&&ipTestRenderPublishedViewport(92)&&pixels()==previous,"no premature document switch");
+      |                                                                                            ^~~~~~~~
+/usr/include/c++/14/variant:1266:3: note: candidate: 'template<class ... _Types> constexpr bool std::operator==(const variant<_Types ...>&, const variant<_Types ...>&)'
+ 1266 |   _VARIANT_RELATION_FUNCTION_TEMPLATE(==, equal)
+      |   ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+/usr/include/c++/14/variant:1266:3: note:   template argument deduction/substitution failed:
+diagnostics/egl_ink_test.cpp:534:92: note:   'std::array<std::array<unsigned char, 4>, 8192>' is not derived from 'const std::variant<_Types ...>'
+  534 |     check(!ipTestRenderPublishedViewport(93)&&ipTestRenderPublishedViewport(92)&&pixels()==previous,"no premature document switch");
+      |                                                                                            ^~~~~~~~
+/usr/include/c++/14/optional:1232:5: note: candidate: 'template<class _Tp, class _Up> constexpr std::__optional_eq_t<_Tp, _Up> std::operator==(const optional<_Tp>&, const optional<_Up>&)'
+ 1232 |     operator==(const optional<_Tp>& __lhs, const optional<_Up>& __rhs)
+      |     ^~~~~~~~
+/usr/include/c++/14/optional:1232:5: note:   template argument deduction/substitution failed:
+diagnostics/egl_ink_test.cpp:534:92: note:   'std::array<std::array<unsigned char, 4>, 8192>' is not derived from 'const std::optional<_Tp>'
+  534 |     check(!ipTestRenderPublishedViewport(93)&&ipTestRenderPublishedViewport(92)&&pixels()==previous,"no premature document switch");
+      |                                                                                            ^~~~~~~~
+/usr/include/c++/14/optional:1360:5: note: candidate: 'template<class _Tp, class _Up> constexpr std::__optional_eq_t<_Tp, _Up> std::operator==(const optional<_Tp>&, const _Up&)'
+ 1360 |     operator==(const optional<_Tp>& __lhs, const _Up& __rhs)
+      |     ^~~~~~~~
+/usr/include/c++/14/optional:1360:5: note:   template argument deduction/substitution failed:
+diagnostics/egl_ink_test.cpp:534:92: note:   'std::array<std::array<unsigned char, 4>, 8192>' is not derived from 'const std::optional<_Tp>'
+  534 |     check(!ipTestRenderPublishedViewport(93)&&ipTestRenderPublishedViewport(92)&&pixels()==previous,"no premature document switch");
+      |                                                                                            ^~~~~~~~
+/usr/include/c++/14/optional:1366:5: note: candidate: 'template<class _Tp, class _Up> constexpr std::__optional_eq_t<_Up, _Tp> std::operator==(const _Up&, const optional<_Tp>&)'
+ 1366 |     operator==(const _Up& __lhs, const optional<_Tp>& __rhs)
+      |     ^~~~~~~~
+/usr/include/c++/14/optional:1366:5: note:   template argument deduction/substitution failed:
+diagnostics/egl_ink_test.cpp:534:92: note:   mismatched types 'const std::optional<_Tp>' and 'engine::document::Id' {aka 'long int'}
+  534 |     check(!ipTestRenderPublishedViewport(93)&&ipTestRenderPublishedViewport(92)&&pixels()==previous,"no premature document switch");
+      |                                                                                            ^~~~~~~~
+/usr/include/c++/14/bits/stl_vector.h:2050:5: note: candidate: 'template<class _Tp, class _Alloc> constexpr bool std::operator==(const vector<_Tp, _Alloc>&, const vector<_Tp, _Alloc>&)'
+ 2050 |     operator==(const vector<_Tp, _Alloc>& __x, const vector<_Tp, _Alloc>& __y)
+      |     ^~~~~~~~
+/usr/include/c++/14/bits/stl_vector.h:2050:5: note:   template argument deduction/substitution failed:
+diagnostics/egl_ink_test.cpp:534:92: note:   'std::array<std::array<unsigned char, 4>, 8192>' is not derived from 'const std::vector<_Tp, _Alloc>'
+  534 |     check(!ipTestRenderPublishedViewport(93)&&ipTestRenderPublishedViewport(92)&&pixels()==previous,"no premature document switch");
+      |                                                                                            ^~~~~~~~
+/usr/include/c++/14/bits/stl_deque.h:2294:5: note: candidate: 'template<class _Tp, class _Alloc> bool std::operator==(const deque<_Tp, _Alloc>&, const deque<_Tp, _Alloc>&)'
+ 2294 |     operator==(const deque<_Tp, _Alloc>& __x, const deque<_Tp, _Alloc>& __y)
+      |     ^~~~~~~~
+/usr/include/c++/14/bits/stl_deque.h:2294:5: note:   template argument deduction/substitution failed:
+diagnostics/egl_ink_test.cpp:534:92: note:   'std::array<std::array<unsigned char, 4>, 8192>' is not derived from 'const std::deque<_Tp, _Alloc>'
+  534 |     check(!ipTestRenderPublishedViewport(93)&&ipTestRenderPublishedViewport(92)&&pixels()==previous,"no premature document switch");
+      |                                                                                            ^~~~~~~~
+/usr/include/c++/14/bits/stl_map.h:1512:5: note: candidate: 'template<class _Key, class _Tp, class _Compare, class _Alloc> bool std::operator==(const map<_Key, _Tp, _Compare, _Allocator>&, const map<_Key, _Tp, _Compare, _Allocator>&)'
+ 1512 |     operator==(const map<_Key, _Tp, _Compare, _Alloc>& __x,
+      |     ^~~~~~~~
+/usr/include/c++/14/bits/stl_map.h:1512:5: note:   template argument deduction/substitution failed:
+diagnostics/egl_ink_test.cpp:534:92: note:   'std::array<std::array<unsigned char, 4>, 8192>' is not derived from 'const std::map<_Key, _Tp, _Compare, _Allocator>'
+  534 |     check(!ipTestRenderPublishedViewport(93)&&ipTestRenderPublishedViewport(92)&&pixels()==previous,"no premature document switch");
+      |                                                                                            ^~~~~~~~
+/usr/include/c++/14/bits/stl_multimap.h:1134:5: note: candidate: 'template<class _Key, class _Tp, class _Compare, class _Alloc> bool std::operator==(const multimap<_Key, _Tp, _Compare, _Allocator>&, const multimap<_Key, _Tp, _Compare, _Allocator>&)'
+ 1134 |     operator==(const multimap<_Key, _Tp, _Compare, _Alloc>& __x,
+      |     ^~~~~~~~
+/usr/include/c++/14/bits/stl_multimap.h:1134:5: note:   template argument deduction/substitution failed:
+diagnostics/egl_ink_test.cpp:534:92: note:   'std::array<std::array<unsigned char, 4>, 8192>' is not derived from 'const std::multimap<_Key, _Tp, _Compare, _Allocator>'
+  534 |     check(!ipTestRenderPublishedViewport(93)&&ipTestRenderPublishedViewport(92)&&pixels()==previous,"no premature document switch");
+      |                                                                                            ^~~~~~~~
+/usr/include/c++/14/bits/basic_string.h:3755:5: note: candidate: 'template<class _CharT, class _Traits, class _Alloc> constexpr bool std::operator==(const __cxx11::basic_string<_CharT, _Traits, _Allocator>&, const __cxx11::basic_string<_CharT, _Traits, _Allocator>&)'
+ 3755 |     operator==(const basic_string<_CharT, _Traits, _Alloc>& __lhs,
+      |     ^~~~~~~~
+/usr/include/c++/14/bits/basic_string.h:3755:5: note:   template argument deduction/substitution failed:
+diagnostics/egl_ink_test.cpp:534:92: note:   'std::array<std::array<unsigned char, 4>, 8192>' is not derived from 'const std::__cxx11::basic_string<_CharT, _Traits, _Allocator>'
+  534 |     check(!ipTestRenderPublishedViewport(93)&&ipTestRenderPublishedViewport(92)&&pixels()==previous,"no premature document switch");
+      |                                                                                            ^~~~~~~~
+/usr/include/c++/14/bits/streambuf_iterator.h:234:5: note: candidate: 'template<class _CharT, class _Traits> bool std::operator==(const istreambuf_iterator<_CharT, _Traits>&, const istreambuf_iterator<_CharT, _Traits>&)'
+  234 |     operator==(const istreambuf_iterator<_CharT, _Traits>& __a,
+      |     ^~~~~~~~
+/usr/include/c++/14/bits/streambuf_iterator.h:234:5: note:   template argument deduction/substitution failed:
+diagnostics/egl_ink_test.cpp:534:92: note:   'std::array<std::array<unsigned char, 4>, 8192>' is not derived from 'const std::istreambuf_iterator<_CharT, _Traits>'
+  534 |     check(!ipTestRenderPublishedViewport(93)&&ipTestRenderPublishedViewport(92)&&pixels()==previous,"no premature document switch");
+      |                                                                                            ^~~~~~~~
+/usr/include/c++/14/variant:1273:18: note: candidate: 'constexpr bool std::operator==(monostate, monostate)'
+ 1273 |   constexpr bool operator==(monostate, monostate) noexcept { return true; }
+      |                  ^~~~~~~~
+/usr/include/c++/14/variant:1273:29: note:   no known conversion for argument 1 from 'std::array<std::array<unsigned char, 4>, 8192>' to 'std::monostate'
+ 1273 |   constexpr bool operator==(monostate, monostate) noexcept { return true; }
+      |                             ^~~~~~~~~
+/usr/include/c++/14/system_error:449:3: note: candidate: 'bool std::operator==(const error_code&, const error_code&)'
+  449 |   operator==(const error_code& __lhs, const error_code& __rhs) noexcept
+      |   ^~~~~~~~
+/usr/include/c++/14/system_error:449:32: note:   no known conversion for argument 1 from 'std::array<std::array<unsigned char, 4>, 8192>' to 'const std::error_code&'
+  449 |   operator==(const error_code& __lhs, const error_code& __rhs) noexcept
+      |              ~~~~~~~~~~~~~~~~~~^~~~~
+/usr/include/c++/14/system_error:480:3: note: candidate: 'bool std::operator==(const error_condition&, const error_condition&)'
+  480 |   operator==(const error_condition& __lhs,
+      |   ^~~~~~~~
+/usr/include/c++/14/system_error:480:37: note:   no known conversion for argument 1 from 'std::array<std::array<unsigned char, 4>, 8192>' to 'const std::error_condition&'
+  480 |   operator==(const error_condition& __lhs,
+      |              ~~~~~~~~~~~~~~~~~~~~~~~^~~~~
+/usr/include/c++/14/bits/std_thread.h:333:3: note: candidate: 'bool std::operator==(thread::id, thread::id)'
+  333 |   operator==(thread::id __x, thread::id __y) noexcept
+      |   ^~~~~~~~
+/usr/include/c++/14/bits/std_thread.h:333:25: note:   no known conversion for argument 1 from 'std::array<std::array<unsigned char, 4>, 8192>' to 'std::thread::id'
+  333 |   operator==(thread::id __x, thread::id __y) noexcept
+      |              ~~~~~~~~~~~^~~
+
+=== graphics2 exit=0 ===
+PASS complete viewport: packets=4152 groups=68 metadata selections=4 exact oracle; once-per-stroke verification; empty/single, late cancellation and callback fault, stale revision, retry
+PASS aggregate 8 MiB vertex ceiling: late-page rejection and targeted recovery
+PASS continuation limits: 140 one-packet groups, 16,385-packet overflow, invalid window and targeted recovery
+PASS derived edit bridge: append/remove/replace, abort, no full source walk/rebuild, durable reopen fingerprint, missing neighbor rejects and canonical recovery
+PASS JNI catalog: cold/reopen, exact ordered legacy coefficients, bounded warm direct seeking, long targeted stroke, overflow, revision/UUID/thread/stale token, cancellation and corrupt/extra/short chunk, callback exception; packets=242 warm counters=[1, 2, 2, 4, 8354, 8404, 86016, 1048832]
+GL_VERSION=OpenGL ES 2.0 Mesa 25.0.7-2 GL_RENDERER=llvmpipe (LLVM 19.1.7, 256 bits)
+verified context coverage path: max_blend=1
+mode=0 live width_px=1.83/2.96/4.06/5.22
+mode=0 completed width_px=1.83/2.96/4.06/5.22
+mode=0 pen_up changed_pixels=0 sum_max_rgb_delta=0
+mode=2 live width_px=1.84/2.97/4.07/5.25
+mode=2 completed width_px=1.84/2.97/4.07/5.25
+mode=2 pen_up changed_pixels=0 sum_max_rgb_delta=0
+composite order probe red: thick_only=51 thick_last=51 thin_last=85
+equivalent path max RGB delta=0/255
+equivalent path max RGB delta=0/255
+equivalent path max RGB delta=0/255
+equivalent path max RGB delta=0/255
+PASS: 300-sample live paged prefix and sealed four-mode context parity
+PASS: v1 codec and reconstruction vertex bytes + 4-mode RGBA parity
+PASS: 4097-sample canonical chunk boundary, exact vertex bytes, 48 four-mode RGBA comparisons after context recreation
+PASS: 96 exact refined RGBA frames, actual span rows=170 skipped_vertices=2419380 builds=2 queries=15
+PASS: production localized compaction after 257 moved records, exact viewport RGBA and visible witness, zero rebuilds
+PASS spatial RGBA fixture: 171 extra exact comparisons, multi-page crossings, alpha, zoom, motion, context, disk fault, epoch, overlay and counted middle-splice undo/redo
+PASS: atomic GPU viewport handoff, old scene retained, cancel, zero credit, cross-document guard, context loss, 85 bounded slices / 347544 bytes
+PASS: 96 exact nonresident JNI-batch RGBA comparisons, translucent order, 4097 samples, context recreation, multi-page digest/ordinal, stale/truncated/late packet rejection
+PASS: production GLES2 shader, pressure dots/taper, pen-up, and completed order
+PASS: 432 matched-plan versus exact-fallback RGBA frames
+Warning: extension 'GL_EXT_blend_minmax' cannot be disabled
+GL_VERSION=OpenGL ES 2.0 Mesa 25.0.7-2 GL_RENDERER=llvmpipe (LLVM 19.1.7, 256 bits)
+verified context coverage path: max_blend=0
+mode=0 live width_px=1.88/3.00/4.00/5.25
+mode=0 completed width_px=1.88/3.00/4.00/5.25
+mode=0 pen_up changed_pixels=0 sum_max_rgb_delta=0
+mode=2 live width_px=1.88/3.00/4.12/5.25
+mode=2 completed width_px=1.88/3.00/4.12/5.25
+mode=2 pen_up changed_pixels=0 sum_max_rgb_delta=0
+composite order probe red: thick_only=51 thick_last=51 thin_last=85
+equivalent path max RGB delta=0/255
+equivalent path max RGB delta=0/255
+equivalent path max RGB delta=0/255
+equivalent path max RGB delta=0/255
+diagonal taper fallback vs MAX max RGB delta=8/255
+PASS: 300-sample live paged prefix and sealed four-mode context parity
+PASS: v1 codec and reconstruction vertex bytes + 4-mode RGBA parity
+PASS: 4097-sample canonical chunk boundary, exact vertex bytes, 48 four-mode RGBA comparisons after context recreation
+PASS: 96 exact refined RGBA frames, actual span rows=170 skipped_vertices=2419380 builds=2 queries=15
+PASS: production localized compaction after 257 moved records, exact viewport RGBA and visible witness, zero rebuilds
+PASS spatial RGBA fixture: 171 extra exact comparisons, multi-page crossings, alpha, zoom, motion, context, disk fault, epoch, overlay and counted middle-splice undo/redo
+PASS: atomic GPU viewport handoff, old scene retained, cancel, zero credit, cross-document guard, context loss, 85 bounded slices / 347544 bytes
+PASS: 96 exact nonresident JNI-batch RGBA comparisons, translucent order, 4097 samples, context recreation, multi-page digest/ordinal, stale/truncated/late packet rejection
+PASS: production GLES2 shader, pressure dots/taper, pen-up, and completed order
+PASS: 432 matched-plan versus exact-fallback RGBA frames
+
+=== graphics3 exit=0 ===
+PASS complete viewport: packets=4152 groups=68 metadata selections=4 exact oracle; once-per-stroke verification; empty/single, late cancellation and callback fault, stale revision, retry
+PASS aggregate 8 MiB vertex ceiling: late-page rejection and targeted recovery
+PASS continuation limits: 140 one-packet groups, 16,385-packet overflow, invalid window and targeted recovery
+PASS derived edit bridge: append/remove/replace, abort, no full source walk/rebuild, durable reopen fingerprint, missing neighbor rejects and canonical recovery
+PASS JNI catalog: cold/reopen, exact ordered legacy coefficients, bounded warm direct seeking, long targeted stroke, overflow, revision/UUID/thread/stale token, cancellation and corrupt/extra/short chunk, callback exception; packets=242 warm counters=[1, 2, 2, 4, 8354, 8404, 86016, 1048832]
+GL_VERSION=OpenGL ES 2.0 Mesa 25.0.7-2 GL_RENDERER=llvmpipe (LLVM 19.1.7, 256 bits)
+verified context coverage path: max_blend=1
+mode=0 live width_px=1.83/2.96/4.06/5.22
+mode=0 completed width_px=1.83/2.96/4.06/5.22
+mode=0 pen_up changed_pixels=0 sum_max_rgb_delta=0
+mode=2 live width_px=1.84/2.97/4.07/5.25
+mode=2 completed width_px=1.84/2.97/4.07/5.25
+mode=2 pen_up changed_pixels=0 sum_max_rgb_delta=0
+composite order probe red: thick_only=51 thick_last=51 thin_last=85
+equivalent path max RGB delta=0/255
+equivalent path max RGB delta=0/255
+equivalent path max RGB delta=0/255
+equivalent path max RGB delta=0/255
+PASS: 300-sample live paged prefix and sealed four-mode context parity
+PASS: v1 codec and reconstruction vertex bytes + 4-mode RGBA parity
+PASS: 4097-sample canonical chunk boundary, exact vertex bytes, 48 four-mode RGBA comparisons after context recreation
+PASS: 96 exact refined RGBA frames, actual span rows=170 skipped_vertices=2419380 builds=2 queries=15
+PASS: production localized compaction after 257 moved records, exact viewport RGBA and visible witness, zero rebuilds
+PASS spatial RGBA fixture: 171 extra exact comparisons, multi-page crossings, alpha, zoom, motion, context, disk fault, epoch, overlay and counted middle-splice undo/redo
+PASS: atomic GPU viewport handoff, old scene retained, cancel, zero credit, cross-document guard, context loss, 85 bounded slices / 347544 bytes
+PASS: 96 exact nonresident JNI-batch RGBA comparisons, translucent order, 4097 samples, context recreation, multi-page digest/ordinal, stale/truncated/late packet rejection
+PASS: production GLES2 shader, pressure dots/taper, pen-up, and completed order
+PASS: 432 matched-plan versus exact-fallback RGBA frames
+Warning: extension 'GL_EXT_blend_minmax' cannot be disabled
+GL_VERSION=OpenGL ES 2.0 Mesa 25.0.7-2 GL_RENDERER=llvmpipe (LLVM 19.1.7, 256 bits)
+verified context coverage path: max_blend=0
+mode=0 live width_px=1.88/3.00/4.00/5.25
+mode=0 completed width_px=1.88/3.00/4.00/5.25
+mode=0 pen_up changed_pixels=0 sum_max_rgb_delta=0
+mode=2 live width_px=1.88/3.00/4.12/5.25
+mode=2 completed width_px=1.88/3.00/4.12/5.25
+mode=2 pen_up changed_pixels=0 sum_max_rgb_delta=0
+composite order probe red: thick_only=51 thick_last=51 thin_last=85
+equivalent path max RGB delta=0/255
+equivalent path max RGB delta=0/255
+equivalent path max RGB delta=0/255
+equivalent path max RGB delta=0/255
+diagonal taper fallback vs MAX max RGB delta=8/255
+PASS: 300-sample live paged prefix and sealed four-mode context parity
+PASS: v1 codec and reconstruction vertex bytes + 4-mode RGBA parity
+PASS: 4097-sample canonical chunk boundary, exact vertex bytes, 48 four-mode RGBA comparisons after context recreation
+PASS: 96 exact refined RGBA frames, actual span rows=170 skipped_vertices=2419380 builds=2 queries=15
+PASS: production localized compaction after 257 moved records, exact viewport RGBA and visible witness, zero rebuilds
+PASS spatial RGBA fixture: 171 extra exact comparisons, multi-page crossings, alpha, zoom, motion, context, disk fault, epoch, overlay and counted middle-splice undo/redo
+PASS: atomic GPU viewport handoff, old scene retained, cancel, zero credit, cross-document guard, context loss, 85 bounded slices / 347544 bytes
+PASS: 96 exact nonresident JNI-batch RGBA comparisons, translucent order, 4097 samples, context recreation, multi-page digest/ordinal, stale/truncated/late packet rejection
+PASS: production GLES2 shader, pressure dots/taper, pen-up, and completed order
+PASS: 432 matched-plan versus exact-fallback RGBA frames
+
+=== sqlite1 exit=0 ===
+PASS actual DocumentDatabase + host SQLite: rollback, reservation, append, idempotent retry, multi-row remove/replace, geometry identity restore, durable reopen, Clear stale/rebuild, 64 randomized exact edit comparisons, >256-group edit overflow + canonical recovery, selected document preserved
+
+=== sqlite2 exit=0 ===
+PASS actual DocumentDatabase + host SQLite: rollback, reservation, append, idempotent retry, multi-row remove/replace, geometry identity restore, durable reopen, Clear stale/rebuild, 64 randomized exact edit comparisons, >256-group edit overflow + canonical recovery, selected document preserved
+PASS viewport coordinator: 10000 coalesced intents, one pending callback, GL credit backpressure, stale claim, empty view, context supersession, cancel, UUID/revision rejection, canonical edit, rejected post recovery; worker reads=9 failures=4 wakeups=10017
+
+=== sqlite3 exit=0 ===
+PASS actual DocumentDatabase + host SQLite: rollback, reservation, append, idempotent retry, multi-row remove/replace, geometry identity restore, durable reopen, Clear stale/rebuild, 64 randomized exact edit comparisons, >256-group edit overflow + canonical recovery, selected document preserved
+PASS viewport coordinator: 10000 coalesced intents, one pending callback, GL credit backpressure, stale claim, empty view, context supersession, cancel, UUID/revision rejection, canonical edit, rejected post recovery; worker reads=9 failures=4 wakeups=6
+
+=== jni-paged1 exit=0 ===
+PASS complete viewport: packets=4152 groups=68 metadata selections=4 exact oracle; once-per-stroke verification; empty/single, late cancellation and callback fault, stale revision, retry
+PASS aggregate 8 MiB vertex ceiling: late-page rejection and targeted recovery
+PASS continuation limits: 140 one-packet groups, 16,385-packet overflow, invalid window and targeted recovery
+PASS derived edit bridge: append/remove/replace, abort, no full source walk/rebuild, durable reopen fingerprint, missing neighbor rejects and canonical recovery
+PASS JNI catalog: cold/reopen, exact ordered legacy coefficients, bounded warm direct seeking, long targeted stroke, overflow, revision/UUID/thread/stale token, cancellation and corrupt/extra/short chunk, callback exception; packets=242 warm counters=[1, 2, 2, 4, 8354, 8404, 86016, 1048832]
+
+=== sqlite-paged1 exit=0 ===
+PASS actual DocumentDatabase + host SQLite: rollback, reservation, append, idempotent retry, multi-row remove/replace, geometry identity restore, durable reopen, Clear stale/rebuild, 64 randomized exact edit comparisons, >256-group edit overflow + canonical recovery, selected document preserved
+PASS viewport coordinator: 10000 coalesced intents, one pending callback, GL credit backpressure, stale claim, empty view, context supersession, cancel, UUID/revision rejection, canonical edit, rejected post recovery; worker reads=9 failures=4 wakeups=6
+PASS paged native owner + actual Java canonical writer + host SQLite: pending append/undo/redo, ordered saves, grouped remove/undo/redo, late input callback fault, burned ID, Clear/undo, exact canonical bytes and durable reopen
+
+=== m03 exit=2 ===
+diagnostics/run_m03.sh: 2: set: Illegal option -
+
+=== m03-rerun exit=0 ===
+PASS M03 v1 codec, reversible splices, history, ID ranges, seeded 10000-step ordered oracle, queue reserve/saturation/retry
+PASS grouped edit: 7 injected allocation failures leave membership, IDs, revision, queue and budgets retryable
+
+=== canonical-final exit=0 ===
+PASS seed=13792 strokes=30 raw=19415 exact_chords=111865 exact_curve_evaluations=244579 bounds=342944 packets=5892
+PASS failure cases: invalid input, cancellation/poison, terminal rejection, allocation, malformed/truncated/excess samples, range limits, bad version, dot and end sentinel
+PASS allocation-disabled samples=1000000 moving=0 spans=0 emissions=1 replay_ms=39.155 state=512 range_state=94496 range_max_result=21100
+PASS allocation-disabled samples=100000 moving=1 spans=99999 emissions=299998 replay_ms=29.628 state=512 range_state=94496 range_max_result=21100
+PASS real JNI range: partition parity, exact overlapping packet, terminal, stale/busy tokens, extent checks, partial finish, 100 discard cycles, zero active leases: [108, 108, 668, 890892, 7, 64224, 7784368, 68403, 0, 94496, 262144, 64]
+
+=== graphics-final exit=0 ===
+PASS complete viewport: packets=4152 groups=68 metadata selections=4 exact oracle; once-per-stroke verification; empty/single, late cancellation and callback fault, stale revision, retry
+PASS aggregate 8 MiB vertex ceiling: late-page rejection and targeted recovery
+PASS continuation limits: 140 one-packet groups, 16,385-packet overflow, invalid window and targeted recovery
+PASS derived edit bridge: append/remove/replace, abort, no full source walk/rebuild, durable reopen fingerprint, missing neighbor rejects and canonical recovery
+PASS JNI catalog: cold/reopen, exact ordered legacy coefficients, bounded warm direct seeking, long targeted stroke, overflow, revision/UUID/thread/stale token, cancellation and corrupt/extra/short chunk, callback exception; packets=242 warm counters=[1, 2, 2, 4, 8354, 8404, 86016, 1048832]
+GL_VERSION=OpenGL ES 2.0 Mesa 25.0.7-2 GL_RENDERER=llvmpipe (LLVM 19.1.7, 256 bits)
+verified context coverage path: max_blend=1
+mode=0 live width_px=1.83/2.96/4.06/5.22
+mode=0 completed width_px=1.83/2.96/4.06/5.22
+mode=0 pen_up changed_pixels=0 sum_max_rgb_delta=0
+mode=2 live width_px=1.84/2.97/4.07/5.25
+mode=2 completed width_px=1.84/2.97/4.07/5.25
+mode=2 pen_up changed_pixels=0 sum_max_rgb_delta=0
+composite order probe red: thick_only=51 thick_last=51 thin_last=85
+equivalent path max RGB delta=0/255
+equivalent path max RGB delta=0/255
+equivalent path max RGB delta=0/255
+equivalent path max RGB delta=0/255
+PASS: 300-sample live paged prefix and sealed four-mode context parity
+PASS: v1 codec and reconstruction vertex bytes + 4-mode RGBA parity
+PASS: 4097-sample canonical chunk boundary, exact vertex bytes, 48 four-mode RGBA comparisons after context recreation
+PASS: 96 exact refined RGBA frames, actual span rows=170 skipped_vertices=2419380 builds=2 queries=15
+PASS: production localized compaction after 257 moved records, exact viewport RGBA and visible witness, zero rebuilds
+PASS spatial RGBA fixture: 171 extra exact comparisons, multi-page crossings, alpha, zoom, motion, context, disk fault, epoch, overlay and counted middle-splice undo/redo
+PASS: atomic GPU viewport handoff, old scene retained, cancel, zero credit, cross-document guard, context loss, 85 bounded slices / 347544 bytes
+PASS: 96 exact nonresident JNI-batch RGBA comparisons, translucent order, 4097 samples, context recreation, multi-page digest/ordinal, stale/truncated/late packet rejection
+PASS: production GLES2 shader, pressure dots/taper, pen-up, and completed order
+PASS: 432 matched-plan versus exact-fallback RGBA frames
+Warning: extension 'GL_EXT_blend_minmax' cannot be disabled
+GL_VERSION=OpenGL ES 2.0 Mesa 25.0.7-2 GL_RENDERER=llvmpipe (LLVM 19.1.7, 256 bits)
+verified context coverage path: max_blend=0
+mode=0 live width_px=1.88/3.00/4.00/5.25
+mode=0 completed width_px=1.88/3.00/4.00/5.25
+mode=0 pen_up changed_pixels=0 sum_max_rgb_delta=0
+mode=2 live width_px=1.88/3.00/4.12/5.25
+mode=2 completed width_px=1.88/3.00/4.12/5.25
+mode=2 pen_up changed_pixels=0 sum_max_rgb_delta=0
+composite order probe red: thick_only=51 thick_last=51 thin_last=85
+equivalent path max RGB delta=0/255
+equivalent path max RGB delta=0/255
+equivalent path max RGB delta=0/255
+equivalent path max RGB delta=0/255
+diagonal taper fallback vs MAX max RGB delta=8/255
+PASS: 300-sample live paged prefix and sealed four-mode context parity
+PASS: v1 codec and reconstruction vertex bytes + 4-mode RGBA parity
+PASS: 4097-sample canonical chunk boundary, exact vertex bytes, 48 four-mode RGBA comparisons after context recreation
+PASS: 96 exact refined RGBA frames, actual span rows=170 skipped_vertices=2419380 builds=2 queries=15
+PASS: production localized compaction after 257 moved records, exact viewport RGBA and visible witness, zero rebuilds
+PASS spatial RGBA fixture: 171 extra exact comparisons, multi-page crossings, alpha, zoom, motion, context, disk fault, epoch, overlay and counted middle-splice undo/redo
+PASS: atomic GPU viewport handoff, old scene retained, cancel, zero credit, cross-document guard, context loss, 85 bounded slices / 347544 bytes
+PASS: 96 exact nonresident JNI-batch RGBA comparisons, translucent order, 4097 samples, context recreation, multi-page digest/ordinal, stale/truncated/late packet rejection
+PASS: production GLES2 shader, pressure dots/taper, pen-up, and completed order
+PASS: 432 matched-plan versus exact-fallback RGBA frames

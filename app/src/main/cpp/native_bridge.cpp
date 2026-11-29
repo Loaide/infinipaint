@@ -21,6 +21,10 @@
 #include "tablet/frame_scheduler.hpp"
 #include "tablet/spatial_delta.hpp"
 #include "tablet/span_cache.hpp"
+#include "tablet/viewport_batch.hpp"
+#include "tablet/viewport_gpu.hpp"
+#include "tablet/paged_live_port.hpp"
+#include "tablet/pending_ink.hpp"
 
 #include "input/input_processor.hpp"
 #include "document/document.hpp"
@@ -72,6 +76,20 @@ namespace {
         }
     };
     std::atomic<uint64_t> retainedMeshes{0},activeHigh{0},switchHigh{0},gpuRequested{0},gpuHigh{0};
+    // Stage B: logical reserve for the separate streaming engine. Includes
+    // 32 MiB index dynamic arena, 16 MiB simultaneous base/candidate GPU,
+    // 16 MiB decoded candidate/metadata and 4 MiB fixed native scratch.
+    // Existing WorkingSet already reserves writer/JNI wire staging.
+    // Reserve the existing 32 MiB transient-coverage lane exactly once, in
+    // addition to the 68 MiB streaming reservation, within the unchanged 3R envelope.
+    constexpr uint64_t orderedAttachmentLimit=32ull<<20;
+    constexpr uint64_t pagedFixedReserve=(68ull<<20)+orderedAttachmentLimit;
+    std::atomic<uint64_t> orderedAttachmentCharge{0},orderedAttachmentHigh{0};
+    std::atomic<uint64_t> orderedRanges{0},orderedFrames{0},orderedAborts{0};
+    std::atomic<bool> pagedReserve{false};
+    std::atomic<uint64_t> pagedGpuCharge{0},pagedBaseUploadHigh{0},pagedFrameUploadHigh{0};
+    std::atomic<uint64_t> pagedUploadDeferrals{0},pagedUploadViolations{0},denseSuffixDeferrals{0},denseLocalEdits{0};
+    std::array<std::atomic<uint64_t>,5> pagedFrameCounts{};
     std::atomic<uint64_t> historyCharge{0},queueHigh{0},canonicalCharge{0};
     std::atomic<uint64_t> physicalSlice{0},sceneOwners{0},candidateNodes{0},liveVboCharge{0};
     std::atomic<uint64_t> livePublicationBytes{0},livePublicationHigh{0},publicationRetries{0},plannerFixedCharge{0};
@@ -86,7 +104,7 @@ namespace {
         if(!slice) return true; // host renderer fixtures have no Android process
         return document::WorkingSet::forSlice(slice).admits(document::Ink::liveBytes.load(),
                 retainedMeshes.load(),sceneOwners.load()+candidateNodes.load()+4+extraNodes,
-                activeMesh,samples,decoding+livePublicationBytes.load()+plannerFixedCharge.load()+spatialStats.dynamicBytes.load(),liveVboCharge.load());
+                activeMesh,samples,decoding+livePublicationBytes.load()+plannerFixedCharge.load()+spatialStats.dynamicBytes.load()+(pagedReserve.load()?pagedFixedReserve:0),liveVboCharge.load());
     }
     // Count allocations, not map sizes sampled at publication boundaries. swap
     // and node-handle merge transfer ownership without changing this ledger.
@@ -161,10 +179,11 @@ namespace {
         LivePrefix::View prefix;
         std::shared_ptr<const LiveTail> tail;
         size_t size() const {return tail?tail->count:prefix.size();}
-        template<class F> void visit(size_t offset,F&& f) const {
-            if(tail) {if(offset<tail->count) f(offset,std::span<const Vertex>(tail->values.data()+offset,tail->count-offset));}
-            else prefix.visit(offset,std::forward<F>(f));
+        template<class F> void visitRange(size_t offset,size_t end,F&& f) const {
+            if(tail) {if(offset<end) f(offset,std::span<const Vertex>(tail->values.data()+offset,end-offset));}
+            else prefix.visitRange(offset,end,std::forward<F>(f));
         }
+        template<class F> void visit(size_t offset,F&& f) const {visitRange(offset,size(),std::forward<F>(f));}
     };
     struct LiveView {
         uint64_t id=0,tailRevision=0;
@@ -175,6 +194,7 @@ namespace {
         float radiusWorld=1.9f,filteredRadius=1.9f;
     };
 
+    struct FinishedTrace;
     struct Trace {
         tablet::ViewIntent captureView;
         uint64_t gpuId = 0;
@@ -190,6 +210,7 @@ namespace {
         size_t meshAllowance=SIZE_MAX;
         size_t scratchAllowance=SIZE_MAX;
         std::shared_ptr<const document::Ink> sealed;
+        std::shared_ptr<const FinishedTrace> pagedCompletion;
         std::shared_ptr<CompletedGeometry> completion=std::make_shared<CompletedGeometry>();
         uint64_t tailRevision = 0;
         std::unique_ptr<LiveMirror> mirror; // live JNI only; replay scratch stays v1
@@ -330,6 +351,23 @@ namespace {
     bool persistent=false;
     bool suspended=false;
     std::atomic<int64_t> visibleRevision{0};
+    // Paged owner is selected only by an explicit activation on the storage worker.
+    uint64_t pagedToken=0; // stateMutex + publicationMutex on transition
+    tablet::PendingInk<FinishedTrace> pendingInk;
+    std::atomic<bool> pagedActive{false};
+    std::atomic<uint64_t> pagedContext{0};
+    std::atomic<size_t> pagedQueueCharge{0};
+    std::atomic<uint64_t> pagedSceneStamp{0};
+    tablet::PendingInk<FinishedTrace>::Snapshot heldPagedOverlay;
+    tablet::spans::ViewportStamp heldPagedMapping;
+    uint64_t heldPagedBaseSerial=0;
+    bool wasPagedGl=false;
+    std::atomic<int> pagedFrameStatus{0}; // 0 unavailable, 1 current, 2 held, 3 upload pending, 4 failed
+    std::atomic<bool> pagedRelease{false};
+    tablet::spans::ViewportGpu pagedGpu{&pagedGpuCharge,&gpuRequested,&gpuHigh}; // GL owner
+    document::Uuid pagedProofDoc{};uint64_t pagedProofScene=0;document::Revision pagedProofRev=-1;
+    // Proof written only by GL after a complete atomic upload, read under publicationMutex.
+    auto& livePort=tablet::pagedLivePort();
     // Stable IDs are assigned under stateMutex; GPU resources live only on GL thread.
     uint64_t finishedEpoch = 1;
     struct CachedGpuStroke {
@@ -523,22 +561,10 @@ namespace {
         // endpoint ordering and all six vertices. No mesh reconstruction on GL.
         static bool matchChord(const FinishedTrace& shape,uint32_t first,float ax,float ay,float bx,float by,float a,float b,document::SpanBounds& bounds) noexcept {
             if(first>shape.spline->size()||shape.spline->size()-first<6)return false;
-            float dx=bx-ax,dy=by-ay,len=std::hypot(dx,dy);
-            if(len<.0001f){dx=1;dy=0;len=0;}else{dx/=len;dy/=len;}
-            if(shape.dx!=0||shape.dy!=0){ax=float(double(ax)+shape.dx);ay=float(double(ay)+shape.dy);}
-            static constexpr std::array<std::array<float,2>,6> corners{{{0,-1},{1,-1},{1,1},{0,-1},{1,1},{0,1}}};
-            static_assert(sizeof(Vertex)==9*sizeof(float));
-            for(size_t j=0;j<6;++j){const Vertex v{ax,ay,corners[j][0],corners[j][1],len,a,b<0?a:b,dx,dy};
-                if(std::memcmp(&v,&(*shape.spline)[first+j],sizeof(v)))return false;}
-            // Enclose the entire expanded quad (not just the analytic disc)
-            // at the minimum supported zoom, plus generous floating-point
-            // and screen-transform margin. Outside this v1 domain use exact
-            // whole-stroke submission. M05 owns wider precision guarantees.
-            constexpr double domain=16777216.;
-            const double magnitude=std::max({std::abs(double(ax)),std::abs(double(ay)),double(len),double(a),double(b),1.});
-            if(!std::isfinite(magnitude)||magnitude>domain)return false;
-            const double pad=2*(std::max(double(a),double(b))+10.)+32.+64*std::numeric_limits<float>::epsilon()*magnitude;
-            return bounds.include(ax,ay,double(ax)+double(dx)*len,double(ay)+double(dy)*len,pad);
+            tablet::spans::V1Chord chord{};
+            static_assert(sizeof(Vertex)==sizeof(tablet::spans::V1Vertex));
+            if(!tablet::spans::chordVertices(ax,ay,bx,by,a,b,shape.dx,shape.dy,chord,bounds))return false;
+            return std::memcmp(chord.data(),shape.spline->data()+first,sizeof(chord))==0;
         }
         template<class Stop> bool identifySpan(SpanMemo& memo,const Published& row,const document::Uuid& doc,Key id,uint64_t epoch,Stop& stop) {
             using namespace tablet::spans;
@@ -715,6 +741,7 @@ namespace {
 
     GLuint program = 0;
     GLuint buffer = 0;
+    GLuint fullscreenBuffer = 0; // immutable, owned by the current EGL context
 
     GLint positionLoc = -1;
     GLint localLoc = -1;
@@ -1101,6 +1128,15 @@ void main() {
                               sizeof(Vertex), (void*)offsetof(Vertex, dirX));
     }
 
+    // All enabled ink attributes must refer to valid GPU storage, even when
+    // uResolve selects the clip-space branch or a copy shader uses only aPos.
+    // The full Vertex layout also avoids stale references to retired page VBOs.
+    void drawFullscreenTriangle() noexcept {
+        glBindBuffer(GL_ARRAY_BUFFER,fullscreenBuffer);
+        bindAttributes();
+        glDrawArrays(GL_TRIANGLES,0,3);
+    }
+
     struct Part { GLuint vbo; GLsizei count; GLint first=0; };
     // GL-thread only; a layer is either a completed mesh or stable/tail/tip.
     std::array<Part,3> parts{};
@@ -1150,14 +1186,312 @@ void main() {
         glBlendFuncSeparate(GL_DST_ALPHA,GL_ONE_MINUS_DST_ALPHA,GL_ONE,GL_ZERO);
         glUniform1i(resolveLoc,1);
         glUniform4f(colorLoc,r,g,b,1.f);
-        static constexpr GLfloat triangle[]={-1,-1,3,-1,-1,3};
-        glBindBuffer(GL_ARRAY_BUFFER,0);
-        glVertexAttribPointer(positionLoc,2,GL_FLOAT,GL_FALSE,0,triangle);
-        glDrawArrays(GL_TRIANGLES,0,3); // scissored resolve, NOT a viewport pass
+        drawFullscreenTriangle(); // scissored resolve, NOT a viewport pass
         ++frameDrawCalls;
         glUniform1i(resolveLoc,0);
         glDisable(GL_SCISSOR_TEST);
     }
+
+    // Exact ordered composition into a private, single-camera transient
+    // attachment. An exact-camera frame can be presented again at its own
+    // mapping while pending append overlays or a new target are prepared.
+    // No raster reprojection, spatial cache, or cross-camera coverage proof.
+    class OrderedFrame {
+        using Stamp=tablet::spans::ViewportStamp;
+        using BatchStroke=tablet::spans::BatchStroke;
+        struct Rect {int l=0,b=0,r=0,t=0;bool empty()const noexcept{return r<=l||t<=b;}};
+        GLuint fbo_=0,texture_=0,copy_=0,vbo_=0;
+        GLuint savedStrip_=0,coverageStrip_=0,merge_=0;
+        static constexpr int stripRows=31;
+        Rect strip_{};
+        bool stripActive_=false;
+        Stamp stamp_{};Rect coverage_{};document::Id stroke_=0;
+        std::array<float,4> color_{};size_t requested_=0,peak_=0,uploads_=0,pages_=0,strokes_=0;
+        bool complete_=false,failed_=false;
+        // Negative membership proof only. A collision may force replay;
+        // it can never certify a deleted visible base stroke as absent.
+        // Two 64 KiB filters fit the existing 4 MiB fixed-native reserve.
+        std::array<uint64_t,8192> members_{};
+        static uint64_t memberHash(uint64_t x) noexcept {
+            x=(x^(x>>30))*UINT64_C(0xbf58476d1ce4e5b9);
+            x=(x^(x>>27))*UINT64_C(0x94d049bb133111eb);return x^(x>>31);
+        }
+        void remember(document::Id id)noexcept {
+            auto h=memberHash(uint64_t(id)),step=memberHash(h)|1;
+            for(unsigned i=0;i<3;++i){size_t bit=size_t(h)&(8192*64-1);members_[bit/64]|=uint64_t(1)<<(bit%64);h+=step;}
+        }
+        static constexpr size_t attachmentLimit=orderedAttachmentLimit;
+        static constexpr size_t pageLimit=128*sizeof(tablet::spans::VertexPacket::vertices);
+        static Rect unite(Rect a,Rect b) noexcept {
+            if(a.empty())return b;
+            if(b.empty())return a;
+            return {std::min(a.l,b.l),std::min(a.b,b.b),std::max(a.r,b.r),std::max(a.t,b.t)};
+        }
+        Rect screen(tablet::spatial::Box box) const noexcept;
+        static Rect intersect(Rect a,Rect b) noexcept {
+            return {std::max(a.l,b.l),std::max(a.b,b.b),std::min(a.r,b.r),std::min(a.t,b.t)};
+        }
+        Rect clipped(Rect r) const noexcept {return stripActive_?intersect(r,strip_):r;}
+        void scissor(Rect r) noexcept {glEnable(GL_SCISSOR_TEST);glScissor(r.l,r.b,r.r-r.l,r.t-r.b);}
+        void setupInk() noexcept {
+            glUseProgram(program);glUniform2f(screenLoc,float(width),float(height));
+            glUniform2f(cameraPanLoc,float(stamp_.x),float(stamp_.y));glUniform1f(cameraZoomLoc,float(stamp_.zoom));glUniform1i(resolveLoc,0);
+        }
+        void copyQuad(GLuint tex,int y,int rows,bool full) noexcept {
+            glDisable(GL_DEPTH_TEST);glDisable(GL_BLEND);glColorMask(GL_TRUE,GL_TRUE,GL_TRUE,GL_TRUE);
+            if(full)glViewport(0,0,width,height);else glViewport(0,y,width,rows);
+            scissor(strip_);
+            glUseProgram(copy_);glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D,tex);glUniform1i(glGetUniformLocation(copy_,"image"),0);
+            drawFullscreenTriangle();
+            glViewport(0,0,width,height);setupInk();
+        }
+        void copyStrip(GLuint tex,int y,int destY,int rows) noexcept {
+            glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D,tex);glCopyTexSubImage2D(GL_TEXTURE_2D,0,strip_.l,destY,strip_.l,y,strip_.r-strip_.l,rows);
+        }
+        bool mergeShader() noexcept {
+            static constexpr const char* vertex="attribute vec2 p; void main(){gl_Position=vec4(p,0.,1.);}";
+            static constexpr const char* fragment="precision highp float; uniform sampler2D prior; uniform sampler2D page; uniform vec2 fullSize; uniform vec2 stripSize; uniform float stripY; void main(){vec2 p=gl_FragCoord.xy;float a=texture2D(prior,p/fullSize).a;float b=texture2D(page,(p-vec2(0.,stripY))/stripSize).a;gl_FragColor=vec4(0.,0.,0.,max(a,b));}";
+            auto v=compile(GL_VERTEX_SHADER,vertex),f=compile(GL_FRAGMENT_SHADER,fragment);
+            if(v&&f){merge_=glCreateProgram();glAttachShader(merge_,v);glAttachShader(merge_,f);glBindAttribLocation(merge_,0,"p");glLinkProgram(merge_);}
+            if(v)glDeleteShader(v);
+            if(f)glDeleteShader(f);
+            GLint linked=0;if(merge_)glGetProgramiv(merge_,GL_LINK_STATUS,&linked);return linked!=0;
+        }
+        bool mergeAlpha(Rect r) noexcept {
+            r=clipped(r);if(r.empty())return true;
+            copyStrip(coverageStrip_,strip_.b,0,strip_.t-strip_.b);
+            glUseProgram(merge_);glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D,texture_);glUniform1i(glGetUniformLocation(merge_,"prior"),0);
+            glActiveTexture(GL_TEXTURE1);glBindTexture(GL_TEXTURE_2D,coverageStrip_);glUniform1i(glGetUniformLocation(merge_,"page"),1);
+            glUniform2f(glGetUniformLocation(merge_,"fullSize"),float(width),float(height));glUniform2f(glGetUniformLocation(merge_,"stripSize"),float(width),float(std::min(height,stripRows)));
+            glUniform1f(glGetUniformLocation(merge_,"stripY"),float(strip_.b));glDisable(GL_BLEND);glDisable(GL_DEPTH_TEST);glColorMask(GL_FALSE,GL_FALSE,GL_FALSE,GL_TRUE);scissor(r);
+            drawFullscreenTriangle();
+            glActiveTexture(GL_TEXTURE1);glBindTexture(GL_TEXTURE_2D,0);glActiveTexture(GL_TEXTURE0);setupInk();return glGetError()==GL_NO_ERROR;
+        }
+        // Each strip is restored before returning to the caller. The private
+        // target texture is never used to reproject a different camera.
+        template<class Draw> bool strips(Rect affected,Draw&& draw) noexcept {
+            if(!fbo_||failed_||width!=stamp_.width||height!=stamp_.height||pagedContext.load()!=stamp_.context||glGetError()!=GL_NO_ERROR)return false;
+            const auto startCoverage=coverage_;const auto startStroke=stroke_;const auto startColor=color_;const auto startStrokes=strokes_;
+            const int rows=std::min(height,stripRows);bool good=true;
+            glBindFramebuffer(GL_FRAMEBUFFER,0);glViewport(0,0,width,height);
+            if(affected.empty()){
+                // A completely clipped page still advances the ordered
+                // stroke state. It must not copy or touch framebuffer pixels.
+                strip_={};stripActive_=true;good=draw();
+            }
+            for(int y=affected.b/rows*rows;!affected.empty()&&y<affected.t;y+=rows){
+                strip_={affected.l,y,affected.r,std::min(height,y+rows)};stripActive_=true;
+                coverage_=startCoverage;stroke_=startStroke;color_=startColor;strokes_=startStrokes;
+                copyStrip(savedStrip_,y,0,strip_.t-y);
+                if(glGetError()!=GL_NO_ERROR){good=false;break;}
+                copyQuad(texture_,y,rows,true);
+                good=draw()&&glGetError()==GL_NO_ERROR;
+                if(good){copyStrip(texture_,y,y,strip_.t-y);good=glGetError()==GL_NO_ERROR;}
+                copyQuad(savedStrip_,y,rows,false);
+                if(glGetError()!=GL_NO_ERROR)good=false;
+                if(!good)break;
+            }
+            stripActive_=false;strip_={};restore();if(!good)failed_=true;return good&&glGetError()==GL_NO_ERROR;
+        }
+        bool appendStrips(const tablet::spans::ViewportBatch& batch,GLuint vbo) noexcept {
+            Rect affected=coverage_;
+            for(const auto& row:batch.strokes)affected=unite(affected,screen(row.box));
+            return strips(affected,[&]() noexcept {
+                bool first=true;
+                for(const auto& row:batch.strokes){
+                    if(row.id<=0||!row.count||row.firstVertex>batch.vertices.size()||row.count>batch.vertices.size()-row.firstVertex)return false;
+                    const bool continuation=first&&row.id==stroke_;const auto prior=coverage_;first=false;
+                    if(row.id!=stroke_){resolve();stroke_=row.id;color_=row.rgba;++strokes_;}
+                    else if(color_!=row.rgba)return false;
+                    const auto rect=screen(row.box);if(rect.empty())continue;
+                    grow(rect);const auto visible=clipped(rect);if(visible.empty())continue;
+                    // Draw the exact original ascending coverage bands on the
+                    // original framebuffer. Combine only the cross-page overlap
+                    // with the previous page's alpha; no depth or changed shader.
+                    clear(rect);scissor(visible);glDisable(GL_BLEND);glDisable(GL_DEPTH_TEST);glColorMask(GL_FALSE,GL_FALSE,GL_FALSE,GL_TRUE);
+                    glUniform4f(colorLoc,color_[0],color_[1],color_[2],color_[3]);glBindBuffer(GL_ARRAY_BUFFER,vbo);bindAttributes();
+                    for(int k=1;k<=16;++k){glUniform1f(bandLoc,k/16.f);glDrawArrays(GL_TRIANGLES,GLint(row.firstVertex),GLsizei(row.count));}
+                    if(continuation&&!mergeAlpha(intersect(prior,rect)))return false;
+                }
+                return true;
+            });
+        }
+        void clear(Rect rect) noexcept {
+            rect=clipped(rect);if(rect.empty())return;
+            scissor(rect);
+            glColorMask(GL_FALSE,GL_FALSE,GL_FALSE,GL_TRUE);glClearColor(0,0,0,0);
+            glClear(GL_COLOR_BUFFER_BIT);
+        }
+        void grow(Rect rect) noexcept {
+            if(rect.empty())return;
+            const auto old=coverage_;const auto next=unite(old,rect);
+            if(old.empty())clear(next);
+            else {
+                // Preserve alpha/depth where earlier pieces already drew.
+                // Clear only the new portion of the union, including gaps,
+                // exactly as a single complete stroke's scissor would do.
+                clear({next.l,next.b,old.l,next.t});clear({old.r,next.b,next.r,next.t});
+                clear({old.l,next.b,old.r,old.b});clear({old.l,old.t,old.r,next.t});
+            }
+            coverage_=next;
+        }
+        void resolve() noexcept {
+            const auto visible=clipped(coverage_);if(visible.empty()){coverage_={};return;}
+            glDisable(GL_DEPTH_TEST);glDepthRangef(0,1);glEnable(GL_BLEND);glBlendEquation(GL_FUNC_ADD);
+            scissor(visible);
+            glColorMask(GL_TRUE,GL_TRUE,GL_TRUE,GL_TRUE);glBlendFuncSeparate(GL_DST_ALPHA,GL_ONE_MINUS_DST_ALPHA,GL_ONE,GL_ZERO);
+            glUniform1i(resolveLoc,1);glUniform4f(colorLoc,color_[0],color_[1],color_[2],1);
+            drawFullscreenTriangle();
+            glUniform1i(resolveLoc,0);coverage_={};
+        }
+        void restore() noexcept {
+            glBindFramebuffer(GL_FRAMEBUFFER,0);glBindRenderbuffer(GL_RENDERBUFFER,0);glBindBuffer(GL_ARRAY_BUFFER,0);
+            glDisable(GL_SCISSOR_TEST);glDisable(GL_DEPTH_TEST);glDepthRangef(0,1);glColorMask(GL_TRUE,GL_TRUE,GL_TRUE,GL_TRUE);
+            glActiveTexture(GL_TEXTURE1);glBindTexture(GL_TEXTURE_2D,0);glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D,0);
+            glViewport(0,0,width,height);glEnable(GL_BLEND);glBlendEquation(GL_FUNC_ADD);glUseProgram(program);glUniform1i(resolveLoc,0);
+        }
+        bool bind() noexcept {
+            if(!fbo_||failed_||width!=stamp_.width||height!=stamp_.height||pagedContext.load()!=stamp_.context||glGetError()!=GL_NO_ERROR)return false;
+            glBindFramebuffer(GL_FRAMEBUFFER,fbo_);glUseProgram(program);
+            glUniform2f(screenLoc,float(width),float(height));glUniform2f(cameraPanLoc,float(stamp_.x),float(stamp_.y));glUniform1f(cameraZoomLoc,float(stamp_.zoom));glUniform1i(resolveLoc,0);
+            return true;
+        }
+        bool copyShader() noexcept {
+            static constexpr const char* vertex="attribute vec2 p; varying highp vec2 uv; void main(){gl_Position=vec4(p,0.,1.);uv=(p+1.)*.5;}";
+            static constexpr const char* fragment="precision highp float; varying highp vec2 uv; uniform sampler2D image; void main(){gl_FragColor=texture2D(image,uv);}";
+            auto v=compile(GL_VERTEX_SHADER,vertex),f=compile(GL_FRAGMENT_SHADER,fragment);
+            if(v&&f){copy_=glCreateProgram();glAttachShader(copy_,v);glAttachShader(copy_,f);glBindAttribLocation(copy_,0,"p");glLinkProgram(copy_);}
+            if(v)glDeleteShader(v);
+            if(f)glDeleteShader(f);
+            GLint linked=0;if(copy_)glGetProgramiv(copy_,GL_LINK_STATUS,&linked);return linked!=0;
+        }
+    public:
+        static uint64_t bytesFor(int w,int h,bool max) noexcept {
+            if(w<=0||h<=0)return UINT64_MAX;
+            return uint64_t(w)*uint64_t(h)*4+(max?0:uint64_t(w)*std::min(h,stripRows)*8);
+        }
+        size_t requested() const noexcept{return requested_;}
+        bool complete() const noexcept{return complete_&&!failed_;}
+        bool mayContain(document::Id id)const noexcept {
+            if(!complete())return true;
+            auto h=memberHash(uint64_t(id)),step=memberHash(h)|1;
+            for(unsigned i=0;i<3;++i){size_t bit=size_t(h)&(8192*64-1);if(!(members_[bit/64]&(uint64_t(1)<<(bit%64))))return false;h+=step;}
+            return true;
+        }
+        const Stamp& stamp() const noexcept{return stamp_;}
+        bool begin(const Stamp& stamp,bool reviewUpload=true) noexcept {
+            close();
+            if(!stamp.valid()||stamp.width!=width||stamp.height!=height||stamp.context!=pagedContext.load()||!program||glGetError()!=GL_NO_ERROR)return false;
+            const uint64_t bytes=bytesFor(width,height,maxCoverage);
+            if(bytes>attachmentLimit||orderedAttachmentCharge.load()>attachmentLimit-bytes)return false;
+            GLint maxTexture=0,maxRenderbuffer=0;glGetIntegerv(GL_MAX_TEXTURE_SIZE,&maxTexture);glGetIntegerv(GL_MAX_RENDERBUFFER_SIZE,&maxRenderbuffer);
+            if(width>maxTexture||height>maxTexture||(!maxCoverage&&(width>maxRenderbuffer||height>maxRenderbuffer)))return false;
+            GLint bound=0;glGetIntegerv(GL_FRAMEBUFFER_BINDING,&bound);if(bound)return false;
+            for(auto param:{GL_RED_BITS,GL_GREEN_BITS,GL_BLUE_BITS,GL_ALPHA_BITS}){GLint bits=0;glGetIntegerv(param,&bits);if(bits!=8)return false;}
+            stamp_=stamp;requested_=size_t(bytes);peak_=std::max(peak_,requested_);
+            peak(orderedAttachmentHigh,orderedAttachmentCharge.fetch_add(requested_)+requested_);
+            glActiveTexture(GL_TEXTURE0);glGenTextures(1,&texture_);glBindTexture(GL_TEXTURE_2D,texture_);
+            glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
+            glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,width,height,0,GL_RGBA,GL_UNSIGNED_BYTE,nullptr);
+            glGenFramebuffers(1,&fbo_);glBindFramebuffer(GL_FRAMEBUFFER,fbo_);glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,texture_,0);
+            
+            bool good=texture_&&fbo_&&glCheckFramebufferStatus(GL_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE;
+            for(auto param:{GL_RED_BITS,GL_GREEN_BITS,GL_BLUE_BITS,GL_ALPHA_BITS}){GLint bits=0;glGetIntegerv(param,&bits);good&=bits==8;}
+            
+            if(good){glDisable(GL_SCISSOR_TEST);glColorMask(GL_TRUE,GL_TRUE,GL_TRUE,GL_TRUE);glClearColor(.025f,.055f,.09f,1);glClear(GL_COLOR_BUFFER_BIT);if(reviewUpload)glGenBuffers(1,&vbo_);good=(!reviewUpload||vbo_)&&copyShader();}
+            if(good&&!maxCoverage){
+                for(auto* id:{&savedStrip_,&coverageStrip_}){glGenTextures(1,id);glBindTexture(GL_TEXTURE_2D,*id);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,width,std::min(height,stripRows),0,GL_RGBA,GL_UNSIGNED_BYTE,nullptr);}
+                good=savedStrip_&&coverageStrip_&&mergeShader();
+            }
+            glBindTexture(GL_TEXTURE_2D,0);restore();
+            if(!good||glGetError()!=GL_NO_ERROR){close();return false;}return true;
+        }
+        bool append(const tablet::spans::ViewportBatch& batch) noexcept {
+            if(!vbo_||batch.vertices.empty()||batch.vertices.size()>pageLimit/sizeof(tablet::spans::V1Vertex))return false;
+            const size_t bytes=batch.vertices.size()*sizeof(tablet::spans::V1Vertex);
+            glBindBuffer(GL_ARRAY_BUFFER,vbo_);glBufferData(GL_ARRAY_BUFFER,GLsizeiptr(bytes),batch.vertices.data(),GL_STREAM_DRAW);uploads_+=bytes;
+            return appendGpu(batch,vbo_);
+        }
+        bool appendGpu(const tablet::spans::ViewportBatch& batch,GLuint vbo) noexcept {
+            if(!vbo||complete_||batch.revision!=stamp_.revision||batch.vertices.empty()||batch.vertices.size()>pageLimit/sizeof(tablet::spans::V1Vertex))return false;
+            for(const auto& row:batch.strokes)remember(row.id);
+            if(!maxCoverage){if(!appendStrips(batch,vbo))return false;++pages_;return true;}
+            if(!bind())return false;
+            bool good=true;
+            for(const BatchStroke& row:batch.strokes){
+                if(row.id<=0||!row.count||row.firstVertex>batch.vertices.size()||row.count>batch.vertices.size()-row.firstVertex){good=false;break;}
+                if(row.id!=stroke_){resolve();stroke_=row.id;color_=row.rgba;++strokes_;}
+                else if(color_!=row.rgba){good=false;break;}
+                const auto rect=screen(row.box);if(rect.empty())continue;
+                grow(rect);glEnable(GL_SCISSOR_TEST);glScissor(rect.l,rect.b,rect.r-rect.l,rect.t-rect.b);glColorMask(GL_FALSE,GL_FALSE,GL_FALSE,GL_TRUE);
+                glDisable(GL_DEPTH_TEST);glEnable(GL_BLEND);glBlendEquation(0x8008);
+                glUniform4f(colorLoc,color_[0],color_[1],color_[2],color_[3]);
+                glBindBuffer(GL_ARRAY_BUFFER,vbo);bindAttributes();glUniform1f(bandLoc,0.f);
+                glDrawArrays(GL_TRIANGLES,GLint(row.firstVertex),GLsizei(row.count));
+            }
+            restore();good=good&&glGetError()==GL_NO_ERROR;if(!good){failed_=true;return false;}++pages_;return true;
+        }
+        // Isolation oracle: ordinary complete-stroke drawing into the same
+        // attachment. Not used for over-budget rendering or production.
+        bool appendWhole(const tablet::spans::ViewportBatch& batch) noexcept {
+            if(complete_||batch.revision!=stamp_.revision||batch.vertices.empty())return false;
+            glBindBuffer(GL_ARRAY_BUFFER,vbo_);glBufferData(GL_ARRAY_BUFFER,GLsizeiptr(batch.vertices.size()*sizeof(tablet::spans::V1Vertex)),batch.vertices.data(),GL_STREAM_DRAW);
+            for(const auto& row:batch.strokes)remember(row.id);
+            if(!maxCoverage)return appendStrips(batch,vbo_);
+            if(!bind())return false;
+            for(const auto& row:batch.strokes){const auto a=row.rgba;
+                coverageLayer({row.box.minX,row.box.minY,row.box.maxX,row.box.maxY},stamp_.x,stamp_.y,stamp_.zoom,a[0],a[1],a[2],
+                    [&]{drawCached(vbo_,GLsizei(row.count),a[0],a[1],a[2],GLint(row.firstVertex));},a[3]);}
+            restore();return glGetError()==GL_NO_ERROR;
+        }
+        bool finish() noexcept {
+            if(complete_)return false;
+            if(!maxCoverage){if(!strips(coverage_,[&]() noexcept {resolve();return true;}))return false;complete_=true;return true;}
+            if(!bind())return false;
+            resolve();restore();if(glGetError()!=GL_NO_ERROR){failed_=true;return false;}
+            complete_=true;return true;
+        }
+        bool present(const Stamp& stamp) noexcept {
+            if(!complete_||failed_||stamp_!=stamp||stamp.context!=pagedContext.load()||stamp.width!=width||stamp.height!=height||glGetError()!=GL_NO_ERROR)return false;
+            glBindFramebuffer(GL_FRAMEBUFFER,0);glDisable(GL_SCISSOR_TEST);glDisable(GL_DEPTH_TEST);glDisable(GL_BLEND);glColorMask(GL_TRUE,GL_TRUE,GL_TRUE,GL_TRUE);
+            glUseProgram(copy_);glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D,texture_);glUniform1i(glGetUniformLocation(copy_,"image"),0);
+            drawFullscreenTriangle();
+            glBindTexture(GL_TEXTURE_2D,0);restore();return glGetError()==GL_NO_ERROR;
+        }
+        void close() noexcept {
+            if(fbo_)glDeleteFramebuffers(1,&fbo_);
+            if(texture_)glDeleteTextures(1,&texture_);
+            if(copy_)glDeleteProgram(copy_);
+            if(merge_)glDeleteProgram(merge_);
+            if(savedStrip_)glDeleteTextures(1,&savedStrip_);
+            if(coverageStrip_)glDeleteTextures(1,&coverageStrip_);
+            if(vbo_)glDeleteBuffers(1,&vbo_);
+            forget();
+        }
+        void forget() noexcept {if(requested_)orderedAttachmentCharge.fetch_sub(requested_);fbo_=texture_=copy_=vbo_=savedStrip_=coverageStrip_=merge_=0;stripActive_=false;strip_={};stamp_={};coverage_={};stroke_=0;requested_=uploads_=pages_=strokes_=0;complete_=failed_=false;members_.fill(0);}
+        std::array<uint64_t,5> metrics()const noexcept{return {requested_,peak_,uploads_,pages_,strokes_};}
+    };
+    OrderedFrame::Rect OrderedFrame::screen(tablet::spatial::Box box) const noexcept {
+        auto edge=[](double p,int limit){return int(std::clamp(p,0.,double(limit)));};
+        const auto x=float(stamp_.x),y=float(stamp_.y),z=float(stamp_.zoom);
+        return {edge(std::floor((box.minX-double(x))*z)-1,width),height-edge(std::ceil((box.maxY-double(y))*z)+1,height),
+            edge(std::ceil((box.maxX-double(x))*z)+1,width),height-edge(std::floor((box.minY-double(y))*z)-1,height)};
+    }
+    static OrderedFrame pagedDenseActive,pagedDenseIncoming;
+    static tablet::spans::ViewportTicket pagedDenseTicket{},pagedDenseCandidate{};
+    static uint64_t pagedDenseRange=0;
+    static void retireDenseIncoming() noexcept {if(pagedDenseCandidate.serial)++orderedAborts;pagedDenseIncoming.close();pagedDenseCandidate={};pagedDenseRange=0;}
+    static void retireDenseActive() noexcept {tablet::spans::streamedViewportExchange().forgetDense(pagedDenseTicket);pagedDenseActive.close();pagedDenseTicket={};}
+#if defined(IP_ORDERED_FRAME_TEST)
+    static OrderedFrame orderedReviewFrame;
+    static tablet::spans::OrderedBoundary orderedReviewBoundary;
+    static tablet::spans::ViewportStamp orderedReviewStamp;
+    static std::atomic<uint64_t> orderedReviewGpuCharge{0},orderedReviewGpuHigh{0};
+    static tablet::spans::ViewportGpu orderedReviewGpu{&orderedReviewGpuCharge,nullptr,&orderedReviewGpuHigh};
+    static tablet::spans::ViewportTicket orderedReviewTicket{};static uint64_t orderedReviewRange=0,orderedReviewUploaded=0;
+
+#endif
 
     void draw(const Mesh& mesh, float r, float g, float b) {
         if (mesh.empty() || !program || !buffer) return;
@@ -1209,11 +1543,12 @@ void main() {
         return result;
     }
 
-    void drawLive(FrameGrowth& frame,uint64_t strokeId, int part, const LiveUpload& mesh, float r, float g, float b) {
-        if (mesh.total == 0 || !program) return;
+    bool drawLive(FrameGrowth& frame,uint64_t strokeId, int part, const LiveUpload& mesh, float r, float g, float b) {
+        if (mesh.total == 0) return true;
+        if (!program) return false;
         auto& cached = gpuLive[strokeId][part];
         if (!cached.vbo) glGenBuffers(1, &cached.vbo);
-        if (!cached.vbo) return;
+        if (!cached.vbo) return false;
         glBindBuffer(GL_ARRAY_BUFFER, cached.vbo);
         const size_t n = mesh.total;
         if (n > cached.capacityVertices) {
@@ -1223,7 +1558,7 @@ void main() {
             glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(cap * sizeof(Vertex)), nullptr, GL_DYNAMIC_DRAW);
             auto growth=(cap-cached.capacityVertices)*sizeof(Vertex);
             frame.pending-=growth; // ledger unchanged: GL now owns these bytes
-            peak(gpuHigh,gpuRequested.fetch_add(growth)+growth);
+            peak(gpuHigh,gpuRequested.fetch_add(growth)+growth+pagedGpuCharge.load());
             cached.capacityVertices = cap;
             ++liveBufferReallocations;
         }
@@ -1239,12 +1574,52 @@ void main() {
                 // length for bytes the driver did not accept. Retry from zero.
                 gpuRequested.fetch_sub(cached.capacityVertices*sizeof(Vertex));
                 glDeleteBuffers(1,&cached.vbo);
-                liveVboCharge.fetch_sub(cached.capacityVertices*sizeof(Vertex)); cached={}; return;
+                liveVboCharge.fetch_sub(cached.capacityVertices*sizeof(Vertex)); cached={}; return false;
             }
         }
         cached.uploadedVertices = n;
         cached.revision = mesh.revision;
         drawCached(cached.vbo, (GLsizei)n, r, g, b);
+        return true;
+    }
+
+    enum class PagedUpload {Ready,Pending,Failed};
+    static size_t remainingPagedUpload() noexcept {
+        return tablet::spans::ViewportGpu::frameUploadBytes-std::min<uint64_t>(frameUploadBytes,tablet::spans::ViewportGpu::frameUploadBytes);
+    }
+    // Prepare, but do not draw, a complete live prefix. Stable vertices may
+    // transfer over several frames; a replaceable tail is all-or-nothing.
+    // Keep credit for the immediate cursor, and never draw an incomplete VBO.
+    static PagedUpload stagePagedLive(FrameGrowth& growth,uint64_t id,int part,const LiveUpload& mesh,size_t cursorReserve) {
+        if(!mesh.total)return PagedUpload::Ready;
+        const auto room=remainingPagedUpload();
+        const size_t credit=room>cursorReserve?(room-cursorReserve)/sizeof(Vertex):0;
+        const size_t remaining=mesh.total-mesh.offset;
+        const size_t count=std::min(remaining,credit);
+        if(remaining&&(!count||(part==3&&count!=remaining)))return PagedUpload::Pending;
+        auto& cached=gpuLive[id][part];
+        auto fail=[&]{if(cached.vbo)glDeleteBuffers(1,&cached.vbo);
+            const size_t bytes=cached.capacityVertices*sizeof(Vertex);gpuRequested.fetch_sub(bytes);liveVboCharge.fetch_sub(bytes);cached={};return PagedUpload::Failed;};
+        if(!cached.vbo)glGenBuffers(1,&cached.vbo);
+        if(!cached.vbo)return PagedUpload::Failed;
+        glBindBuffer(GL_ARRAY_BUFFER,cached.vbo);
+        if(mesh.total>cached.capacityVertices){
+            const auto cap=mesh.plannedCapacity;
+            glBufferData(GL_ARRAY_BUFFER,GLsizeiptr(cap*sizeof(Vertex)),nullptr,GL_DYNAMIC_DRAW);
+            if(glGetError()!=GL_NO_ERROR)return fail();
+            const auto bytes=(cap-cached.capacityVertices)*sizeof(Vertex);
+            growth.pending-=bytes;peak(gpuHigh,gpuRequested.fetch_add(bytes)+bytes+pagedGpuCharge.load());
+            cached.capacityVertices=cap;cached.uploadedVertices=0;++liveBufferReallocations;
+        }
+        if(count){mesh.data.visitRange(mesh.offset,mesh.offset+count,[&](size_t offset,std::span<const Vertex> v){
+                glBufferSubData(GL_ARRAY_BUFFER,GLintptr(offset*sizeof(Vertex)),GLsizeiptr(v.size_bytes()),v.data());
+                frameUploadBytes+=v.size_bytes();liveUploadBytes+=v.size_bytes();});
+            if(glGetError()!=GL_NO_ERROR)return fail();
+            if(mesh.offset)++liveIncrementalUpdates;
+        }
+        cached.uploadedVertices=mesh.offset+count;
+        if(cached.uploadedVertices!=mesh.total)return PagedUpload::Pending;
+        cached.revision=mesh.revision;return PagedUpload::Ready;
     }
 
     void eraseGpuNode(decltype(gpuFinished)::iterator it) {
@@ -1303,7 +1678,7 @@ void main() {
         }
     }
 
-    void drawFinishedPart(CachedGpuStroke& item, int part, float r, float g, float b,const tablet::spans::Range* cut=nullptr) {
+    void drawFinishedPart(CachedGpuStroke& item, int part, float r, float g, float b,const tablet::spans::Range* cut=nullptr,bool uploadOnly=false) {
         const auto& vertices = *item.source[part];
         if (vertices.empty()) return;
         if(cut&&(cut->first%6||cut->count%6||cut->first>vertices.size()||cut->count>vertices.size()-cut->first))cut=nullptr;
@@ -1318,7 +1693,7 @@ void main() {
                 glDeleteBuffers(1,&item.vbo[part]); item.vbo[part]=0; item.count[part]=0; return;
             }
             item.count[part] = (GLsizei)vertices.size();
-            item.storage[part]=bytes;peak(gpuHigh,gpuRequested.fetch_add(bytes)+bytes);
+            item.storage[part]=bytes;peak(gpuHigh,gpuRequested.fetch_add(bytes)+bytes+pagedGpuCharge.load());
             frameUploadBytes += bytes;
             cacheUploadBytes += bytes;
         } else if((size_t)item.count[part]<vertices.size()) {
@@ -1334,8 +1709,33 @@ void main() {
             frameUploadBytes+=bytes;
             cacheUploadBytes+=bytes;
         }
-        drawCached(item.vbo[part],cut?GLsizei(cut->count):item.count[part],r,g,b,cut?GLint(cut->first):0);
+        if(!uploadOnly)drawCached(item.vbo[part],cut?GLsizei(cut->count):item.count[part],r,g,b,cut?GLint(cut->first):0);
         if(cut){++spanStats.renderedRows;spanStats.verticesSaved+=vertices.size()-cut->count;}
+    }
+
+    // Finished overlay transfer may also span callbacks (for example a
+    // complete long pen gesture arriving before the first GL callback).
+    static PagedUpload stagePagedFinished(CachedGpuStroke& item) {
+        constexpr int part=2;
+        const auto& vertices=*item.source[part];
+        if(size_t(item.count[part])==vertices.size())return PagedUpload::Ready;
+        const size_t prefix=size_t(item.count[part]);
+        const size_t count=std::min(vertices.size()-prefix,remainingPagedUpload()/sizeof(Vertex));
+        if(!count)return PagedUpload::Pending;
+        auto fail=[&]{if(item.vbo[part])glDeleteBuffers(1,&item.vbo[part]);gpuRequested.fetch_sub(item.storage[part]);item.vbo[part]=0;item.storage[part]=0;item.count[part]=0;return PagedUpload::Failed;};
+        if(!item.vbo[part]){
+            glGenBuffers(1,&item.vbo[part]);if(!item.vbo[part])return PagedUpload::Failed;
+            glBindBuffer(GL_ARRAY_BUFFER,item.vbo[part]);const size_t bytes=vertices.size()*sizeof(Vertex);
+            glBufferData(GL_ARRAY_BUFFER,GLsizeiptr(bytes),nullptr,GL_STATIC_DRAW);
+            if(glGetError()!=GL_NO_ERROR)return fail();
+            item.storage[part]=bytes;peak(gpuHigh,gpuRequested.fetch_add(bytes)+bytes+pagedGpuCharge.load());
+        }else glBindBuffer(GL_ARRAY_BUFFER,item.vbo[part]);
+        const size_t bytes=count*sizeof(Vertex);
+        glBufferSubData(GL_ARRAY_BUFFER,GLintptr(prefix*sizeof(Vertex)),GLsizeiptr(bytes),vertices.data()+prefix);
+        frameUploadBytes+=bytes;cacheUploadBytes+=bytes;
+        if(glGetError()!=GL_NO_ERROR)return fail();
+        item.count[part]=GLsizei(prefix+count);
+        return prefix+count==vertices.size()?PagedUpload::Ready:PagedUpload::Pending;
     }
 
     struct ViewTrace {
@@ -1465,13 +1865,13 @@ struct SceneSink final : document::Observer {
 static SceneSink sceneSink;
 static bool readyModel() {
 #ifndef __ANDROID__
-    if(!model) {
+    if(!model && !pagedActive.load()) {
         model=std::make_unique<document::Document>(document::Uuid{1});
         model->grant(1,INT64_MAX); model->observe(&sceneSink);
         {std::lock_guard publish(publicationMutex);sceneDocument=model->identity();}
     }
 #endif
-    return bool(model);
+    return bool(model)||pagedActive.load();
 }
 
 // --------------------------------------------------
@@ -1496,7 +1896,12 @@ Java_com_infinipaint_demo_NativeBridge_setCamera(
         return;
     }
 
-    desiredView.publish(panX,panY,std::clamp((double)zoom,MIN_ZOOM,MAX_ZOOM));planner.request();
+    const auto old=desiredView.latch();
+    const auto z=std::clamp((double)zoom,MIN_ZOOM,MAX_ZOOM);
+    if(old.x==panX&&old.y==panY&&old.zoom==z)return;
+    desiredView.publish(panX,panY,z);
+    if(pagedActive.load())pagedFrameStatus.store(0);
+    else planner.request();
 }
 
 JNIEXPORT void JNICALL
@@ -1530,26 +1935,42 @@ static jboolean beginCaptured(jint id,jint tool,tablet::ViewIntent view,int pres
     }
 
     try {
-        if(!readyModel() || suspended || !model->canAllocate() || live.count(id) ||
-           (persistent && (pendingCount()+2>publicationLimit ||
-                           model->canonicalBytes()+1024>canonicalLimit || sceneLimit-sceneBytes<54*sizeof(Vertex) ||
-                           !admits(54*sizeof(Vertex),1)))) return JNI_FALSE;
+        if(!readyModel() || suspended || live.count(id)) return JNI_FALSE;
+        const bool paged=pagedActive.load();
+        std::unique_lock edit(livePort.mutex,std::defer_lock);
+        document::PagedDocument* owner=nullptr;
+        size_t allowance=sceneLimit-sceneBytes;
+        if(paged) {
+            edit.lock();owner=livePort.live(pagedToken);
+            if(!owner||livePort.paused||livePort.stroke||!owner->canAllocate()||!live.empty()||pagedFrameStatus.load()!=1)return JNI_FALSE;
+            {std::lock_guard publish(publicationMutex);allowance=std::min(allowance,pendingInk.remaining());}
+            if(allowance<54*sizeof(Vertex)||!admits(54*sizeof(Vertex),1))return JNI_FALSE;
+        } else if(!model->canAllocate() || (persistent && (pendingCount()+2>publicationLimit ||
+                    model->canonicalBytes()+1024>canonicalLimit || allowance<54*sizeof(Vertex) || !admits(54*sizeof(Vertex),1))))return JNI_FALSE;
         auto trace=std::make_unique<Trace>(std::move(inputProcessor.value()),std::move(fitter.value()));
         trace->mirror=std::make_unique<LiveMirror>();
         trace->captureView = view;
         trace->strokeRadiusWorld = (float)(1.9 / trace->captureView.zoom);
-        trace->meshAllowance=sceneLimit-sceneBytes;
+        trace->meshAllowance=allowance;
         trace->scratchAllowance=canonicalLimit;
         trace->brush.filter=params;
         trace->brush.radiusWorld=trace->strokeRadiusWorld;
         trace->brush.tool=static_cast<uint32_t>(tool);
         if (!trace->input.begin_stroke()) return JNI_FALSE;
         trace->gpuId = nextLiveGpuId++;
-        if(live.empty()) sceneSink.reserveAppend(model->nextId(),model->last());
-        if(persistent && !saves.admitStroke()) return JNI_FALSE;
-        if(model->reserveStroke()!=document::Status::Ok) {if(persistent) saves.cancelStroke();return JNI_FALSE;}
-        try {live.emplace(id,std::move(trace));}
-        catch(...) {model->cancelStroke();if(persistent) saves.cancelStroke(); throw;}
+        if(paged) {
+            {std::lock_guard publish(publicationMutex);if(!pendingInk.reserve())return JNI_FALSE;}
+            if(owner->reserveStroke()!=document::Status::Ok) {std::lock_guard publish(publicationMutex);pendingInk.cancel();return JNI_FALSE;}
+            livePort.stroke=true;
+            try {live.emplace(id,std::move(trace));}
+            catch(...) {owner->cancelStroke();livePort.stroke=false;std::lock_guard publish(publicationMutex);pendingInk.cancel();throw;}
+        } else {
+            if(live.empty()) sceneSink.reserveAppend(model->nextId(),model->last());
+            if(persistent && !saves.admitStroke()) return JNI_FALSE;
+            if(model->reserveStroke()!=document::Status::Ok) {if(persistent) saves.cancelStroke();return JNI_FALSE;}
+            try {live.emplace(id,std::move(trace));}
+            catch(...) {model->cancelStroke();if(persistent) saves.cancelStroke(); throw;}
+        }
         return JNI_TRUE;
     } catch(const std::bad_alloc&) { return JNI_FALSE; }
 }
@@ -1609,7 +2030,10 @@ Java_com_infinipaint_demo_NativeBridge_sample(
         if(raw.size()==raw.capacity() &&
            !admits((trace.rawMesh.capacity()+trace.cleanMesh.capacity()+trace.stableMesh.capacity())*sizeof(Vertex),
                    raw.size()+1)) return JNI_FALSE;
-        if(!model->acceptsStrokeCapacity(capacity) || model->canonicalBytes()+bytes+1024>canonicalLimit ||
+        if(pagedActive.load()) {
+            std::lock_guard edit(livePort.mutex);auto* owner=livePort.live(pagedToken);
+            if(!owner||!livePort.stroke||!owner->acceptsStrokeCapacity(capacity))return JNI_FALSE;
+        } else if(!model->acceptsStrokeCapacity(capacity) || model->canonicalBytes()+bytes+1024>canonicalLimit ||
            !saves.growStroke(bytes)) return JNI_FALSE;
     }
     double worldX =
@@ -1749,6 +2173,29 @@ Java_com_infinipaint_demo_NativeBridge_end(
     LiveView retiredPublication;
     std::unique_lock<std::mutex> publish(publicationMutex,std::defer_lock);
     try {
+        if(pagedActive.load()) {
+            // All final geometry allocations precede commit. If commit is
+            // rejected, keep the immutable seal and old live mirror for retry.
+            if(!trace.pagedCompletion) {
+                auto shape=std::make_shared<FinishedTrace>();
+                if(!trace.sealed)trace.sealed=std::make_shared<tablet::AdoptAccepted>(trace.input,trace.brush);
+                *shape=finishV1(trace,trace.sealed);trace.pagedCompletion=std::move(shape);
+            }
+            const auto bytes=meshBytes(*trace.pagedCompletion);
+            std::lock_guard edit(livePort.mutex);auto* owner=livePort.live(pagedToken);
+            if(!owner||!livePort.stroke)return JNI_FALSE;
+            const auto revision=owner->root().revision+1;
+            // reserveStroke burned the next ID; the committed append's tail
+            // is the reserved ID (not the subsequent nextId()).
+            const auto id=owner->reservedStrokeId();
+            publish.lock();
+            if(!pendingInk.canCommit(id,revision,bytes))return JNI_FALSE;
+            const auto result=owner->commitStroke({trace.sealed});
+            if(result!=document::Status::Ok)return JNI_FALSE;
+            pendingInk.commit(id,revision,bytes,trace.pagedCompletion);livePort.stroke=false;
+            visibleRevision.store(owner->root().revision);sceneRevision=owner->root().revision;
+            historyCharge.store(owner->historyBytes());pagedQueueCharge.store(owner->pendingBytes());peak(queueHigh,owner->pendingBytes());
+        } else {
         auto shape=std::make_shared<FinishedTrace>();
         if(!trace.sealed) trace.sealed=std::make_shared<tablet::AdoptAccepted>(trace.input,trace.brush);
         sceneSink.appended=shape;
@@ -1767,6 +2214,7 @@ Java_com_infinipaint_demo_NativeBridge_end(
         *shape=finishV1(trace,std::move(trace.sealed));
         visibleRevision.store(model->revision());
         historyCharge.store(model->historyBytes());canonicalCharge.store(model->canonicalBytes());peak(queueHigh,saves.bytes());
+        }
     } catch(const std::bad_alloc&) { return JNI_FALSE; }
 
     const auto ink=trace.completion;
@@ -1914,8 +2362,191 @@ JNIEXPORT jlongArray JNICALL Java_com_infinipaint_demo_NativeBridge_canonicalRep
     auto array=env->NewLongArray(a.size());if(array)env->SetLongArrayRegion(array,0,a.size(),a.data());return array;
 }
 
+// Worker-side production activation boundary. The candidate is already a
+// validated canonical root; no StorePort.load, resident raw map or mesh stage.
+// Input must remain suspended across preflight, SQLite selection and commit.
+static bool admitsPagedPreparation(jlong slice) noexcept {
+    return slice>=0&&slice<=(384LL<<20)&&(!slice||document::WorkingSet::forSlice(uint64_t(slice)).admits(
+        document::Ink::liveBytes.load(),retainedMeshes.load(),sceneOwners.load()+candidateNodes.load()+4,0,0,
+        pagedFixedReserve+livePublicationBytes.load()+plannerFixedCharge.load()+spatialStats.dynamicBytes.load(),liveVboCharge.load()));
+}
+JNIEXPORT jboolean JNICALL Java_com_infinipaint_demo_NativeBridge_canPreparePaged(JNIEnv*,jclass,jlong slice){
+    return admitsPagedPreparation(slice)?JNI_TRUE:JNI_FALSE;
+}
+JNIEXPORT jboolean JNICALL Java_com_infinipaint_demo_NativeBridge_canActivatePaged(JNIEnv*,jclass,jlong token,jlong slice) {
+    std::lock_guard guard(stateMutex);std::lock_guard edit(livePort.mutex);
+    if(!suspended||!live.empty()||saves.size()||slice<0||slice>(384LL<<20)||finishedEpoch>=uint64_t(INT64_MAX))return JNI_FALSE;
+    if(!admitsPagedPreparation(slice))return JNI_FALSE;
+    return livePort.canActivate(uint64_t(token))?JNI_TRUE:JNI_FALSE;
+}
+JNIEXPORT jlong JNICALL Java_com_infinipaint_demo_NativeBridge_activatePaged(JNIEnv*,jclass,jlong token,jlong slice,jdouble x,jdouble y,jdouble zoom) {
+    if(!std::isfinite(x)||!std::isfinite(y)||!(zoom>=MIN_ZOOM&&zoom<=MAX_ZOOM)||slice<0||slice>(384LL<<20))return 0;
+    Scene retired,oldPending;std::unique_ptr<document::Document> oldModel;
+    tablet::PendingInk<FinishedTrace> oldInk;
+    uint64_t epoch=0;
+    {
+        std::lock_guard guard(stateMutex);std::lock_guard edit(livePort.mutex);
+        if(!suspended||!live.empty()||saves.size()||finishedEpoch>=uint64_t(INT64_MAX)||!admitsPagedPreparation(slice)||!livePort.activate(uint64_t(token)))return 0;
+        auto* owner=livePort.live(uint64_t(token));const auto& root=owner->root();
+        std::lock_guard publish(publicationMutex);
+        oldModel=std::move(model);retired.swap(finished);oldPending.swap(pendingScene);
+        oldInk=std::move(pendingInk);
+        pagedReserve.store(true);physicalSlice.store(uint64_t(slice));sceneLimit=slice?size_t(slice/3):(128u<<20);canonicalLimit=slice?size_t(slice/8):(48u<<20);
+        sceneBytes=0;sceneHead=0;sceneRevision=root.revision;sceneDocument=root.doc;
+        epoch=++finishedEpoch;pagedToken=uint64_t(token);
+        // Use a bounded subset of the existing geometry ceiling, not an
+        // additional unbounded completed-stroke cache.
+        pendingInk.reset(root.doc,epoch,root.revision,std::min(sceneLimit,tablet::spans::reviewVertexBytes));
+        pagedProofDoc={};pagedProofScene=0;pagedProofRev=-1;
+        pagedFrameStatus.store(0);pagedRelease.store(false);pagedQueueCharge.store(0);persistent=true;
+        publishedLive={};++livePublicationSequence;
+        desiredView.publish(x,y,zoom);setDurable(epoch,owner->durable());
+        visibleRevision.store(root.revision);historyCharge.store(owner->historyBytes());canonicalCharge.store(0);
+        pagedSceneStamp.store(epoch,std::memory_order_release);pagedActive.store(true,std::memory_order_release);
+    }
+    tablet::spans::streamedViewportExchange().cancel();
+    return jlong(epoch);
+}
+JNIEXPORT jboolean JNICALL Java_com_infinipaint_demo_NativeBridge_deactivatePaged(JNIEnv*,jclass,jlong token) {
+    tablet::PendingInk<FinishedTrace> retired;
+    {
+        std::lock_guard guard(stateMutex);std::lock_guard edit(livePort.mutex);
+        if(!pagedActive.load()||uint64_t(token)!=pagedToken||!suspended||!live.empty()||!livePort.deactivate())return JNI_FALSE;
+        std::lock_guard publish(publicationMutex);
+        retired=std::move(pendingInk);pendingInk.reset({},0,0,0);pagedToken=0;pagedSceneStamp.store(0,std::memory_order_release);pagedActive.store(false,std::memory_order_release);
+        pagedFrameStatus.store(0);pagedProofScene=0;pagedProofRev=-1;sceneHead=0;sceneDocument={};sceneRevision=0;
+        ++finishedEpoch;visibleRevision.store(0);publishedLive={};++livePublicationSequence;
+    }
+    tablet::spans::streamedViewportExchange().cancel();return JNI_TRUE;
+}
+// Called on the worker after a successful nonappend command, BEFORE its SQL
+// save, and again after durable acknowledgement. Delete groups are exact
+// tombstones; arbitrary splices/restores force a fresh verified base instead
+// of guessing an insertion position in a sparse paint sequence.
+JNIEXPORT jboolean JNICALL Java_com_infinipaint_demo_NativeBridge_refreshPaged(JNIEnv*,jclass,jlong token) {
+    std::lock_guard guard(stateMutex);std::lock_guard edit(livePort.mutex);
+    if(!pagedActive.load()||pagedToken!=uint64_t(token))return JNI_FALSE;
+    auto* owner=livePort.live(pagedToken);if(!owner)return JNI_FALSE;
+    const auto rev=owner->root().revision;
+    if(rev!=sceneRevision) {
+        if(!suspended||!live.empty()||sceneRevision==INT64_MAX||rev!=sceneRevision+1)return JNI_FALSE;
+        auto change=owner->nextSave();if(!change||change->base!=sceneRevision)return JNI_FALSE;
+        std::shared_ptr<const std::vector<document::Id>> deleted;
+        const bool clear=change->count==0;
+        bool deletion=!change->rows.empty()&&std::all_of(change->rows.begin(),change->rows.end(),[](const auto& row){return !row.present||!row.payloadChanged;})&&
+            std::any_of(change->rows.begin(),change->rows.end(),[](const auto& row){return !row.present;});
+        if(deletion&&!clear)try {
+            auto ids=std::make_shared<std::vector<document::Id>>();ids->reserve(change->rows.size());
+            for(const auto& row:change->rows)if(!row.present)ids->push_back(row.id);
+            std::sort(ids->begin(),ids->end());
+            deleted=std::move(ids);
+        }catch(const std::bad_alloc&){deletion=false;}
+        std::lock_guard publish(publicationMutex);
+        if(!((clear||deletion)&&pendingInk.deleteGroup(rev,std::move(deleted),clear))&&!pendingInk.advanceEdit(rev))return JNI_FALSE;
+        sceneRevision=rev;visibleRevision.store(rev);pagedFrameStatus.store(0);
+    }
+    setDurable(finishedEpoch,owner->durable());historyCharge.store(owner->historyBytes());pagedQueueCharge.store(owner->pendingBytes());peak(queueHigh,owner->pendingBytes());
+    return JNI_TRUE;
+}
+JNIEXPORT void JNICALL Java_com_infinipaint_demo_NativeBridge_collectPaged(JNIEnv*,jclass) {
+    tablet::PendingInk<FinishedTrace>::Snapshot retired;
+    {std::lock_guard publish(publicationMutex);if(pagedProofRev>=0)
+        (void)pendingInk.retire(pagedProofDoc,pagedProofScene,pagedProofRev,retired);}
+}
+// The canonical save has already succeeded. Keep a small exact suffix on
+// a stable dense base, instead of recomposing tens of thousands of strokes
+// after every pen-up. No deferral for Clear, arbitrary splices or new camera.
+JNIEXPORT jboolean JNICALL Java_com_infinipaint_demo_NativeBridge_pagedDenseNavigation(JNIEnv*,jclass){return tablet::spans::streamedViewportExchange().denseNavigation()?JNI_TRUE:JNI_FALSE;}
+JNIEXPORT jboolean JNICALL Java_com_infinipaint_demo_NativeBridge_deferDenseSuffix(JNIEnv*,jclass,jlong rev,jlong scene,jlong context,jdouble x,jdouble y,jdouble zoom,jint w,jint h) {
+    std::unique_lock lock(publicationMutex,std::try_to_lock);
+    if(!lock.owns_lock()||!pagedActive.load())return JNI_FALSE;
+    const auto o=pendingInk.snapshot();const auto t=tablet::spans::streamedViewportExchange().stableDense();
+    if(!t.serial||t.stamp.scene!=uint64_t(scene)||o.scene!=uint64_t(scene)||t.stamp.context!=uint64_t(context)||
+       o.visible!=rev||rev<=t.stamp.revision||t.stamp.width!=w||t.stamp.height!=h||
+       float(t.stamp.x)!=float(x)||float(t.stamp.y)!=float(y)||float(t.stamp.zoom)!=float(zoom)||
+       o.count>=8||o.bytes>=2ull<<20||o.clearsBase(t.stamp.revision)||
+       !o.denseComposable(t.stamp.revision,[](document::Id){return true;}))return JNI_FALSE;
+    ++denseSuffixDeferrals;return JNI_TRUE;
+}
+JNIEXPORT jlong JNICALL Java_com_infinipaint_demo_NativeBridge_pagedContextGeneration(JNIEnv*,jclass) {return jlong(pagedContext.load());}
+JNIEXPORT jboolean JNICALL Java_com_infinipaint_demo_NativeBridge_pagedInputReady(JNIEnv*,jclass){return pagedActive.load()&&pagedFrameStatus.load()==1;}
+JNIEXPORT jint JNICALL Java_com_infinipaint_demo_NativeBridge_pagedFrameFlags(JNIEnv*,jclass) {
+    return pagedFrameStatus.load()|(pagedRelease.exchange(false)?512:0);
+}
 JNIEXPORT jlong JNICALL Java_com_infinipaint_demo_NativeBridge_revision(JNIEnv*,jclass) {
     return visibleRevision.load();
+}
+#ifdef IP_ORDERED_FRAME_TEST
+// Host-only real-size allocation probe: both candidate and active attachment
+// owners draw from the same logical transient lane, without relying on RSS.
+JNIEXPORT jlongArray JNICALL Java_com_infinipaint_storage_StageBHostTest_orderedBudgetProbe(JNIEnv* env,jclass){
+    OrderedFrame first,second;tablet::spans::ViewportStamp stamp{0,1,1,1,pagedContext.load(),0,0,0,1,width,height};
+    const auto start=orderedAttachmentCharge.load();
+    bool a=first.begin(stamp,false);const auto firstBytes=orderedAttachmentCharge.load();
+    bool b=second.begin(stamp,false);const auto bothBytes=orderedAttachmentCharge.load();
+    first.close();const auto after=orderedAttachmentCharge.load();
+    bool retry=second.begin(stamp,false);const auto retried=orderedAttachmentCharge.load();second.close();
+    const std::array<jlong,9> values{jlong(a),jlong(b),jlong(retry),jlong(start),jlong(firstBytes),jlong(bothBytes),jlong(after),jlong(retried),jlong(orderedAttachmentCharge.load())};
+    auto out=env->NewLongArray(values.size());if(out)env->SetLongArrayRegion(out,0,values.size(),values.data());return out;
+}
+JNIEXPORT jboolean JNICALL Java_com_infinipaint_storage_StageBHostTest_orderedBegin(JNIEnv*,jclass,jlong revision,jdouble x,jdouble y,jdouble zoom){
+    orderedReviewBoundary={};orderedReviewStamp={0,1,1,1,pagedContext.load(),revision,x,y,zoom,width,height};
+    return orderedReviewFrame.begin(orderedReviewStamp)?JNI_TRUE:JNI_FALSE;
+}
+JNIEXPORT jboolean JNICALL Java_com_infinipaint_storage_StageBHostTest_orderedPage(JNIEnv* env,jclass,jbyteArray wire){
+    namespace sp=tablet::spans;
+    if(!wire)return JNI_FALSE;
+    try{
+        const auto n=env->GetArrayLength(wire);if(n<jint(sp::batchHeader)||size_t(n)>sp::batchHeader+sp::maxGroups*sp::groupBytes+128*sp::packetBytes)return JNI_FALSE;
+        std::vector<uint8_t> bytes(n);env->GetByteArrayRegion(wire,0,n,reinterpret_cast<jbyte*>(bytes.data()));if(env->ExceptionCheck())return JNI_FALSE;
+        auto stop=[](){return false;};auto batch=sp::decodeOrderedViewportPage(bytes,orderedReviewStamp.revision,orderedReviewStamp.window(),orderedReviewBoundary,stop);
+        return orderedReviewFrame.append(batch)?JNI_TRUE:JNI_FALSE;
+    }catch(...){return JNI_FALSE;}
+}
+JNIEXPORT jboolean JNICALL Java_com_infinipaint_storage_StageBHostTest_orderedWhole(JNIEnv* env,jclass,jbyteArray wire){
+    namespace sp=tablet::spans;
+    if(!wire)return JNI_FALSE;
+    try{const auto n=env->GetArrayLength(wire);if(n<jint(sp::batchHeader)||size_t(n)>sp::completeWireBytes)return JNI_FALSE;
+        std::vector<uint8_t> bytes(n);env->GetByteArrayRegion(wire,0,n,reinterpret_cast<jbyte*>(bytes.data()));if(env->ExceptionCheck())return JNI_FALSE;
+        auto stop=[](){return false;};auto batch=sp::decodeViewportBatch(bytes,orderedReviewStamp.revision,orderedReviewStamp.window(),stop);
+        return orderedReviewFrame.appendWhole(batch)?JNI_TRUE:JNI_FALSE;
+    }catch(...){return JNI_FALSE;}
+}
+JNIEXPORT void JNICALL Java_com_infinipaint_storage_StageBHostTest_orderedExchangeReset(JNIEnv*,jclass){
+    auto& ex=tablet::spans::streamedViewportExchange();orderedReviewGpu.close(ex);orderedReviewGpu.contextLost(ex,pagedContext.load());
+    orderedReviewFrame.close();orderedReviewTicket={};orderedReviewRange=orderedReviewUploaded=0;orderedReviewGpuHigh.store(0);
+}
+JNIEXPORT jint JNICALL Java_com_infinipaint_storage_StageBHostTest_orderedExchangeAdvance(JNIEnv*,jclass,jint credit){
+    namespace sp=tablet::spans;using Progress=sp::ViewportGpu::Progress;auto& ex=sp::streamedViewportExchange();
+    if(orderedReviewTicket.serial&&!ex.current(orderedReviewTicket)){orderedReviewFrame.close();orderedReviewTicket={};orderedReviewRange=0;}
+    size_t uploaded=0;auto r=orderedReviewGpu.advance(ex,size_t(std::max(credit,0)),uploaded,[&](const sp::PreparedViewport& p,GLuint vbo) noexcept {
+        if(p.range==0){if(orderedReviewTicket.serial||!orderedReviewFrame.begin(p.ticket.stamp,false))return false;orderedReviewTicket=p.ticket;}
+        if(p.ticket!=orderedReviewTicket||p.range!=orderedReviewRange)return false;
+        if(p.terminal)return orderedReviewFrame.finish();
+        if(!orderedReviewFrame.appendGpu(p.batch,vbo))return false;
+        ++orderedReviewRange;return true;
+    });
+    orderedReviewUploaded+=uploaded;
+    if(r==Progress::Failed||r==Progress::Obsolete){orderedReviewFrame.close();orderedReviewTicket={};orderedReviewRange=0;}
+    if(r==Progress::OrderedCommitted){if(!orderedReviewFrame.present(orderedReviewTicket.stamp)){ex.forgetDense();return jint(Progress::Failed);}}
+    return jint(r);
+}
+JNIEXPORT jlongArray JNICALL Java_com_infinipaint_storage_StageBHostTest_orderedExchangeMetrics(JNIEnv* env,jclass){
+    auto m=orderedReviewFrame.metrics();const std::array<jlong,6> a{jlong(orderedReviewGpuCharge.load()),jlong(orderedReviewGpuHigh.load()),jlong(orderedReviewUploaded),jlong(m[0]),jlong(m[3]),jlong(m[4])};
+    auto out=env->NewLongArray(a.size());if(out)env->SetLongArrayRegion(out,0,a.size(),a.data());return out;
+}
+JNIEXPORT jboolean JNICALL Java_com_infinipaint_storage_StageBHostTest_orderedPresent(JNIEnv*,jclass){return orderedReviewFrame.finish()&&orderedReviewFrame.present(orderedReviewStamp)?JNI_TRUE:JNI_FALSE;}
+JNIEXPORT void JNICALL Java_com_infinipaint_storage_StageBHostTest_orderedDiscard(JNIEnv*,jclass){orderedReviewFrame.close();orderedReviewBoundary={};orderedReviewStamp={};}
+JNIEXPORT jlongArray JNICALL Java_com_infinipaint_storage_StageBHostTest_orderedMetrics(JNIEnv* env,jclass){auto m=orderedReviewFrame.metrics();std::array<jlong,5> values{};for(size_t i=0;i<m.size();++i)values[i]=jlong(m[i]);auto out=env->NewLongArray(values.size());if(out)env->SetLongArrayRegion(out,0,values.size(),values.data());return out;}
+#endif
+JNIEXPORT jlongArray JNICALL Java_com_infinipaint_demo_NativeBridge_pagedMetrics(JNIEnv* env,jclass){
+    // Logical bytes and frame attempts, not physical driver memory/presents.
+    const std::array<jlong,20> a{jlong(pagedReserve.load()?pagedFixedReserve:0),jlong(pagedGpuCharge.load()),
+        jlong(pagedBaseUploadHigh.load()),jlong(pagedFrameUploadHigh.load()),
+        jlong(pagedFrameCounts[0].load()),jlong(pagedFrameCounts[1].load()),jlong(pagedFrameCounts[2].load()),
+        jlong(pagedFrameCounts[3].load()),jlong(pagedFrameCounts[4].load()),
+        jlong(tablet::spans::viewportAllocated.load()),jlong(tablet::spans::viewportAllocationHigh.load()),jlong(orderedAttachmentCharge.load()),jlong(orderedAttachmentHigh.load()),jlong(orderedRanges.load()),jlong(orderedFrames.load()),jlong(orderedAborts.load()),jlong(pagedUploadDeferrals.load()),jlong(pagedUploadViolations.load()),jlong(denseSuffixDeferrals.load()),jlong(denseLocalEdits.load())};
+    auto out=env->NewLongArray(a.size());if(out)env->SetLongArrayRegion(out,0,a.size(),a.data());return out;
 }
 JNIEXPORT jlongArray JNICALL Java_com_infinipaint_demo_NativeBridge_memory(JNIEnv* env,jclass) {
     std::array<jlong,16> a{};
@@ -1923,9 +2554,11 @@ JNIEXPORT jlongArray JNICALL Java_com_infinipaint_demo_NativeBridge_memory(JNIEn
         std::lock_guard guard(stateMutex);
         uint64_t active=0;
         for(const auto& [id,t]:live) active+=workingBytes(*t);
+        size_t queued=saves.bytes();
+        if(pagedActive.load())queued=pagedQueueCharge.load();
         a={jlong(document::Ink::liveBytes.load()),jlong(canonicalCharge.load()),jlong(retainedMeshes.load()),
-           jlong(active),jlong(activeHigh.load()),jlong(gpuRequested.load()),jlong(gpuHigh.load()),
-           jlong(historyCharge.load()),jlong(saves.bytes()),jlong(queueHigh.load()),jlong(switchHigh.load()),
+           jlong(active),jlong(activeHigh.load()),jlong(gpuRequested.load()+pagedGpuCharge.load()),jlong(gpuHigh.load()),
+           jlong(historyCharge.load()),jlong(queued),jlong(queueHigh.load()),jlong(switchHigh.load()),
            jlong(0),jlong(pendingCount()),jlong(livePublicationBytes.load()),
            jlong(livePublicationHigh.load()),jlong(publicationRetries.load())};
     }
@@ -1941,6 +2574,7 @@ JNIEXPORT jboolean JNICALL Java_com_infinipaint_storage_StorePort_refill(JNIEnv*
 }
 JNIEXPORT void JNICALL Java_com_infinipaint_demo_NativeBridge_suspend(JNIEnv*,jclass,jboolean value) {
     std::lock_guard guard(stateMutex);suspended=value;
+    livePort.paused.store(value);
 }
 static bool hit(const FinishedTrace& ink,core::Vec2 a,core::Vec2 b,double tolerance,
                 std::map<double,double>& coverage,size_t& intervalCount) {
@@ -2014,6 +2648,62 @@ JNIEXPORT jint JNICALL Java_com_infinipaint_demo_NativeBridge_command(JNIEnv* en
 }
 
 #ifdef IP_REPLAY_TEST
+// Host review of the same worker/GL handoff and upload path intended for
+// the paged editor. The editable application has not selected this scene owner.
+static auto& reviewExchange=tablet::spans::streamedViewportExchange();
+static tablet::spans::ViewportGpu reviewGpu;
+static uint64_t reviewContext=0,reviewCamera=0;
+void ipTestViewportContext(uint64_t generation) {
+    reviewGpu.contextLost(reviewExchange,generation);reviewContext=generation;
+}
+void ipTestViewportClose() {reviewGpu.close(reviewExchange);reviewExchange.collect();reviewContext=0;}
+int ipTestStageViewport(const uint8_t* bytes,size_t size,int64_t revision,double x,double y,double zoom,uint64_t documentId) {
+    namespace sp=tablet::spans;
+    if(!program||!buffer||!gpuFinished.empty()||!finished.empty()||!live.empty()||!reviewContext)return int(sp::ViewportExchange::Stage::Invalid);
+    auto ticket=reviewExchange.request({0,documentId,1,++reviewCamera,reviewContext,revision,x,y,zoom,width,height});
+    auto result=sp::ViewportExchange::Stage::Invalid;
+    std::thread worker([&]{auto stop=[](){return false;};result=reviewExchange.stage(ticket,ticket.stamp.window(),std::span(bytes,size),stop);});
+    worker.join();return int(result);
+}
+int ipTestAdvanceViewport(size_t budget,size_t* uploaded) {
+    size_t amount=0;auto progress=reviewGpu.advance(reviewExchange,budget,amount);
+    if(uploaded)*uploaded=amount;
+    return int(progress);
+}
+void ipTestCancelViewport() {reviewExchange.cancel();}
+// Explicit frame intent, not the active batch's camera. Reusing a contained
+// window redraws with the *target* mapping. A miss must not touch pixels.
+bool ipTestRenderViewportFor(uint64_t documentId,int64_t revision,uint64_t scene,uint64_t camera,uint64_t context,
+                             double x,double y,double zoom) {
+    namespace sp=tablet::spans;
+    const sp::ViewportStamp target{0,documentId,scene,camera,context,revision,x,y,zoom,width,height};
+    if(!program||!buffer||glGetError()!=GL_NO_ERROR)return false;
+    return reviewGpu.drawCovered(target,[&](const sp::ViewportStamp& v,GLuint vbo,const sp::ViewportVector<sp::BatchStroke>& strokes){
+        glDisable(GL_SCISSOR_TEST);glColorMask(GL_TRUE,GL_TRUE,GL_TRUE,GL_TRUE);
+        glClearColor(.025f,.055f,.09f,1.f);glClear(GL_COLOR_BUFFER_BIT);glUseProgram(program);
+        glUniform2f(screenLoc,float(width),float(height));glUniform2f(cameraPanLoc,float(v.x),float(v.y));glUniform1f(cameraZoomLoc,float(v.zoom));
+        for(const auto& s:strokes){auto a=s.rgba;
+            coverageLayer({s.box.minX,s.box.minY,s.box.maxX,s.box.maxY},v.x,v.y,v.zoom,a[0],a[1],a[2],
+                [&]{drawCached(vbo,GLsizei(s.count),a[0],a[1],a[2],GLint(s.firstVertex));},a[3]);}
+        glBindBuffer(GL_ARRAY_BUFFER,0);return glGetError()==GL_NO_ERROR;
+    });
+}
+// Test-only held-frame check at the old mapping, never a current-camera proof.
+bool ipTestRenderPublishedViewport(uint64_t documentId) {
+    const auto& t=reviewGpu.activeTicket();const auto& v=t.stamp;
+    return t.serial&&ipTestRenderViewportFor(documentId,v.revision,v.scene,v.camera,v.context,v.x,v.y,v.zoom);
+}
+bool ipTestDrawViewport(const uint8_t* bytes,size_t size,int64_t revision,double x,double y,double zoom) {
+    namespace sp=tablet::spans;
+    if(ipTestStageViewport(bytes,size,revision,x,y,zoom,92)!=int(sp::ViewportExchange::Stage::Ready))return false;
+    for(unsigned i=0;i<=sp::reviewVertexBytes/sp::ViewportGpu::frameUploadBytes;++i){
+        size_t uploaded=0;auto p=sp::ViewportGpu::Progress(ipTestAdvanceViewport(sp::ViewportGpu::frameUploadBytes,&uploaded));
+        if(uploaded>sp::ViewportGpu::frameUploadBytes)return false;
+        if(p==sp::ViewportGpu::Progress::Committed)return ipTestRenderPublishedViewport(92);
+        if(p!=sp::ViewportGpu::Progress::Pending)return false;
+    }
+    return false;
+}
 // Exercise the real edit observer/publication path with a middle splice.
 // Host-only fixture, not a new application operation or JNI interface.
 bool ipTestMoveBatch(int64_t first,int64_t last,double dy) {
@@ -2084,7 +2774,11 @@ Java_com_infinipaint_demo_NativeBridge_cancel(
 
     std::lock_guard<std::mutex> guard(stateMutex);
 
-    if(live.erase(id)) {retireLivePublication();model->cancelStroke();if(persistent) saves.cancelStroke();}
+    if(live.erase(id)) {
+        if(pagedActive.load()){std::lock_guard edit(livePort.mutex);if(auto* p=livePort.live(pagedToken))p->cancelStroke();livePort.stroke=false;
+            std::lock_guard publish(publicationMutex);pendingInk.cancel();publishedLive={};++livePublicationSequence;}
+        else {retireLivePublication();model->cancelStroke();if(persistent)saves.cancelStroke();}
+    }
 }
 
 // --------------------------------------------------
@@ -2099,6 +2793,7 @@ Java_com_infinipaint_demo_NativeBridge_clear(
 
     std::lock_guard<std::mutex> guard(stateMutex);
 
+    if(pagedActive.load())return; // paged Clear is a worker transaction, never a legacy JNI clear
     live.clear();
     retireLivePublication();
     saves.cancelStroke();
@@ -2119,15 +2814,23 @@ Java_com_infinipaint_demo_NativeBridge_resizeViewport(
 
     width = std::max(1, (int)w);
     height = std::max(1, (int)h);
-    desiredView.viewport(width,height);planner.request();
+    desiredView.viewport(width,height);
+    if(pagedActive.load())pagedFrameStatus.store(0);else planner.request();
 
     glViewport(0, 0, width, height);
 }
 
 JNIEXPORT void JNICALL
 Java_com_infinipaint_demo_NativeBridge_contextCreated(JNIEnv*, jclass) {
+    const auto context=pagedContext.fetch_add(1)+1;
+#ifdef IP_ORDERED_FRAME_TEST
+    orderedReviewFrame.forget();orderedReviewBoundary={};orderedReviewStamp={};orderedReviewGpu.contextLost(tablet::spans::streamedViewportExchange(),context);orderedReviewTicket={};orderedReviewRange=orderedReviewUploaded=0;
+#endif
+    pagedDenseActive.forget();pagedDenseIncoming.forget();pagedDenseTicket=pagedDenseCandidate={};pagedDenseRange=0;
+    pagedGpu.contextLost(tablet::spans::streamedViewportExchange(),context);heldPagedOverlay={};heldPagedMapping={};heldPagedBaseSerial=0;
+    pagedFrameStatus.store(0);pagedRelease.store(true);
 #ifdef __ANDROID__
-    planner.start();
+    if(!pagedActive.load())planner.start();
 #endif
     // Old EGL context already owns/disposes its objects. The same numeric
     // names may identify unrelated objects in the newly current context.
@@ -2139,6 +2842,7 @@ Java_com_infinipaint_demo_NativeBridge_contextCreated(JNIEnv*, jclass) {
     liveVboCharge.store(0); // GL thread, no outstanding snapshot across EGL contexts
     program = 0;
     buffer = 0;
+    fullscreenBuffer = 0;
 
     GLuint vertexShader =
             compile(GL_VERTEX_SHADER, vs);
@@ -2254,6 +2958,24 @@ Java_com_infinipaint_demo_NativeBridge_contextCreated(JNIEnv*, jclass) {
     glBindBuffer(GL_ARRAY_BUFFER, buffer);
     glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(12 * sizeof(Vertex)), nullptr, GL_DYNAMIC_DRAW);
 
+    // One 108-byte immutable VBO per EGL context, not a per-frame upload.
+    // All five attributes have three complete records available.
+    static constexpr Vertex fullscreenVertices[] = {
+        {-1,-1,0,0,0,0,0,0,0}, {3,-1,0,0,0,0,0,0,0}, {-1,3,0,0,0,0,0,0,0}
+    };
+    glGenBuffers(1, &fullscreenBuffer);
+    glBindBuffer(GL_ARRAY_BUFFER, fullscreenBuffer);
+    glBufferData(GL_ARRAY_BUFFER, sizeof(fullscreenVertices), fullscreenVertices, GL_STATIC_DRAW);
+    if (!buffer || !fullscreenBuffer || glGetError()!=GL_NO_ERROR ||
+        positionLoc!=0 || localLoc<0 || lengthLoc<0 || radiusLoc<0 || directionLoc<0) {
+        __android_log_print(ANDROID_LOG_ERROR,"IP90","GL buffer/attribute initialization failed");
+        if (fullscreenBuffer) glDeleteBuffers(1,&fullscreenBuffer);
+        if (buffer) glDeleteBuffers(1,&buffer);
+        glDeleteProgram(program); program=buffer=fullscreenBuffer=0;
+        return;
+    }
+
+
     glEnable(GL_BLEND);
 
     glBlendFunc(
@@ -2289,6 +3011,247 @@ Java_com_infinipaint_demo_NativeBridge_contextCreated(JNIEnv*, jclass) {
 // Render frame
 // --------------------------------------------------
 
+// GL-owner paged frame path. The only base draw is a verified complete
+// viewport. The local visible suffix is composed in canonical append order,
+// with exact deletion filtering; unsupported splices hold a prior revision.
+// No resident model or global mesh map is used to answer a viewport query.
+static std::pair<uint64_t,uint64_t> uuidParts(const document::Uuid& doc) noexcept {
+    uint64_t hi=0,lo=0;for(size_t i=0;i<8;++i){hi=(hi<<8)|doc[i];lo=(lo<<8)|doc[8+i];}return {hi,lo};
+}
+static void renderPagedFrame(jint mode) {
+    namespace sp=tablet::spans;
+    using Overlay=tablet::PendingInk<FinishedTrace>::Snapshot;
+    using Progress=sp::ViewportGpu::Progress;
+    frameDrawCalls=frameUploadBytes=0;
+    auto& lastOverlay=heldPagedOverlay;auto& lastMapping=heldPagedMapping;auto& lastBaseSerial=heldPagedBaseSerial;
+    static uint64_t plannerEpoch=0;
+    auto& exchange=sp::streamedViewportExchange();
+    Overlay overlay;LiveView active;tablet::ViewIntent view;bool forceHeld=false;
+    auto clearFrame=[](){glDisable(GL_SCISSOR_TEST);glColorMask(GL_TRUE,GL_TRUE,GL_TRUE,GL_TRUE);glClearColor(.025f,.055f,.09f,1.f);glClear(GL_COLOR_BUFFER_BIT);};
+    {
+        std::unique_lock publish(publicationMutex,std::try_to_lock);
+        if(!publish.owns_lock()){
+            // EGL swap preservation is NOT assumed. Recreate a known held
+            // vector frame, or explicitly show loading, rather than return
+            // an undefined back buffer on publication contention.
+            forceHeld=true;pagedFrameStatus.store(2);
+            if(!lastBaseSerial||lastOverlay.scene!=pagedSceneStamp.load()||lastMapping.context!=pagedContext.load()||lastMapping.width!=width||lastMapping.height!=height){
+                clearFrame();pagedFrameStatus.store(3);publicationRetry=true;return;
+            }
+            overlay=lastOverlay;view=desiredView.latch();view.x=lastMapping.x;view.y=lastMapping.y;view.zoom=lastMapping.zoom;
+        }else{
+            if(!pagedActive.load()){clearFrame();publicationRetry=true;return;}
+            overlay=pendingInk.snapshot();active=publishedLive;view=desiredView.latch();
+        }
+    }
+    publicationRetry=forceHeld;
+    const auto [hi,lo]=uuidParts(overlay.doc);
+    const auto context=pagedContext.load();
+    sp::ViewportStamp target{hi,lo,overlay.scene,view.sequence,context,overlay.visible,view.x,view.y,view.zoom,width,height};
+    if(!program||!buffer||!target.valid()||mode!=2){pagedFrameStatus.store(4);return;}
+    if(gpuEpoch!=overlay.scene){deleteGpuCache();retireDenseIncoming();retireDenseActive();gpuEpoch=overlay.scene;lastOverlay={};lastMapping={};lastBaseSerial=0;}
+    if(pagedDenseTicket.serial&&(!exchange.densePublished(pagedDenseTicket)||pagedDenseTicket.stamp.context!=context||pagedDenseTicket.stamp.width!=width||pagedDenseTicket.stamp.height!=height))retireDenseActive();
+    if(pagedDenseCandidate.serial&&(!exchange.current(pagedDenseCandidate)||pagedDenseCandidate.stamp.width!=width||pagedDenseCandidate.stamp.height!=height))retireDenseIncoming();
+    if(lastMapping.context!=context){lastOverlay={};lastMapping={};lastBaseSerial=0;}
+    // An earlier resident renderer may have started before document open.
+    // Publish its empty replacement to retire that planner's old references.
+    if(planner.enabled.load()&&plannerEpoch!=overlay.scene){
+        if(planner.deltas.canPush()){
+            Scene empty;RenderLatch blank;blank.epoch=overlay.scene;blank.doc=overlay.doc;blank.revision=overlay.visible;blank.view=view;
+            planner.submit(empty,blank);plannerEpoch=overlay.scene;
+        }else publicationRetry=true;
+    }
+    // Give visible append/live updates priority over background base transfer.
+    // Estimate conservatively from the same latched immutable inputs and GL
+    // cache. Do not stall first-open or a coverage miss on invisible live ink.
+    // Actual live/overlay transfers also consume the shared remaining credit;
+    // a coalesced long stroke may require multiple callbacks.
+    size_t credit=sp::ViewportGpu::frameUploadBytes;
+    auto consume=[&](size_t bytes){credit-=std::min(credit,bytes);};
+    auto exactDense=[&](const sp::ViewportTicket& t,const sp::ViewportStamp& m){const auto& a=t.stamp;return t.serial&&a.docHi==m.docHi&&a.docLo==m.docLo&&a.scene==m.scene&&a.context==m.context&&a.width==m.width&&a.height==m.height&&float(a.x)==float(m.x)&&float(a.y)==float(m.y)&&float(a.zoom)==float(m.zoom)&&a.revision==m.revision;};
+    const auto before=pagedDenseTicket.serial?pagedDenseTicket:pagedGpu.activeTicket();
+    if(before.serial&&before.stamp.docHi==hi&&before.stamp.docLo==lo&&before.stamp.scene==overlay.scene&&
+       before.stamp.context==context&&before.stamp.width==width&&before.stamp.height==height){
+        const Overlay& prior=overlay.completeFrom(before.stamp.revision)?overlay:lastOverlay;
+        if(prior.completeFrom(before.stamp.revision)){
+            for(size_t i=0;i<prior.count;++i){const auto& row=prior.rows[i];
+                if(!row.shape||row.revision<=before.stamp.revision||prior.erased(row.id,row.revision))continue;
+                const auto n=row.shape->spline->size();auto it=gpuFinished.find(row.id);size_t ready=0;
+                if(it!=gpuFinished.end()&&it->second.geometry==row.revision&&it->second.vbo[2])ready=size_t(it->second.count[2]);
+                consume((n-std::min(n,ready))*sizeof(Vertex));
+            }
+        }
+        auto mapping=target;mapping.revision=before.stamp.revision;
+        if(active.id&&overlay.completeFrom(before.stamp.revision)&&(pagedGpu.covers(mapping)||exactDense(pagedDenseTicket,mapping))){
+            const auto it=gpuLive.find(active.id);
+            for(int part=2;part<=3;++part){const size_t n=active.parts[part].size();size_t ready=0;
+                if(it!=gpuLive.end()){const auto& p=it->second[part];
+                    if(p.vbo&&n<=p.capacityVertices&&n>=p.uploadedVertices&&
+                       (part==2||(p.revision==active.tailRevision&&p.uploadedVertices==n)))ready=p.uploadedVertices;
+                }
+                consume((n-ready)*sizeof(Vertex));
+            }
+            if(active.hasLast)consume(12*sizeof(Vertex));
+        }
+    }
+    size_t uploaded=0;
+    const auto progress=forceHeld?Progress::Idle:pagedGpu.advance(exchange,credit,uploaded,[&](const sp::PreparedViewport& p,GLuint vbo) noexcept {
+        if(p.range==0){
+            if(pagedDenseCandidate.serial)return false;
+            // Both old and new attachments share the approved 32 MiB lane.
+            // If two full targets do not fit, retire the old exact frame;
+            // the following draw uses a legal vector base or explicit loading.
+            const auto need=OrderedFrame::bytesFor(width,height,maxCoverage);
+            if(need>orderedAttachmentLimit)return false;
+            if(orderedAttachmentCharge.load()>orderedAttachmentLimit-need){
+                if(!exchange.retireDenseFor(p.ticket,pagedDenseTicket))return false;
+                retireDenseActive();
+            }
+            if(!pagedDenseIncoming.begin(p.ticket.stamp,false))return false;
+            pagedDenseCandidate=p.ticket;pagedDenseRange=0;
+        }
+        if(p.ticket!=pagedDenseCandidate||p.range!=pagedDenseRange)return false;
+        if(p.terminal)return pagedDenseIncoming.finish();
+        if(!pagedDenseIncoming.appendGpu(p.batch,vbo))return false;
+        ++pagedDenseRange;++orderedRanges;return true;
+    });
+    if(progress==Progress::OrderedCommitted){
+        // The exchange already validated the terminal range against the ticket.
+        // Do not invalidate its newly committed dense proof when retiring old texture.
+        pagedDenseActive.close();std::swap(pagedDenseActive,pagedDenseIncoming);
+        pagedDenseTicket=pagedDenseCandidate;pagedDenseCandidate={};pagedDenseRange=0;++orderedFrames;
+    }else if(progress==Progress::Committed){retireDenseIncoming();retireDenseActive();}
+    else if(progress==Progress::Failed||progress==Progress::Obsolete)retireDenseIncoming();
+    frameUploadBytes+=uploaded;peak(pagedBaseUploadHigh,uploaded);
+    peak(gpuHigh,gpuRequested.load()+pagedGpuCharge.load());
+    if(progress==Progress::Pending)publicationRetry=true;
+    const bool released=progress==Progress::Committed||progress==Progress::Obsolete||progress==Progress::Failed||progress==Progress::OrderedRange||progress==Progress::OrderedCommitted;
+    if(released)pagedRelease.store(true);
+    const auto vectorBase=pagedGpu.activeTicket();
+    auto vectorTarget=target;vectorTarget.revision=vectorBase.stamp.revision;
+    // Prefer a valid current vector base over an unrelated held dense frame.
+    const bool dense=pagedDenseTicket.serial&&pagedDenseActive.complete()&&(!pagedGpu.covers(vectorTarget)||!overlay.completeFrom(vectorBase.stamp.revision));
+    const auto base=dense?pagedDenseTicket:vectorBase;
+    auto covered=[&](const sp::ViewportStamp& m){return dense?exactDense(base,m):pagedGpu.covers(m);};
+    auto composable=[&](const Overlay& o){return dense?o.denseComposable(base.stamp.revision,[&](document::Id id){return pagedDenseActive.mayContain(id);}):o.completeFrom(base.stamp.revision);};
+    bool current=false;Overlay display=overlay;
+    sp::ViewportStamp mapping=target;
+    const bool compatible=base.serial&&base.stamp.docHi==hi&&base.stamp.docLo==lo&&base.stamp.scene==overlay.scene&&
+                          base.stamp.context==context&&base.stamp.width==width&&base.stamp.height==height;
+    if(compatible){
+        mapping.revision=base.stamp.revision;
+        current=!forceHeld&&composable(overlay)&&covered(mapping);
+        if(!current){
+            // Reproject nothing outside certified coverage. Re-render a
+            // known complete vector frame at its OWN camera/revision. Never
+            // stretch a bitmap, nor claim this is the desired camera.
+            mapping=forceHeld?lastMapping:base.stamp;
+            if(composable(overlay))display=overlay;
+            else if(lastBaseSerial==base.serial&&lastOverlay.scene==overlay.scene&&lastMapping.context==context&&composable(lastOverlay)){
+                display=lastOverlay;mapping=lastMapping;
+            }else {display={};display.doc=overlay.doc;display.scene=overlay.scene;display.base=display.visible=display.barrier=base.stamp.revision;}
+        }
+    }
+    auto status=[&](int value){
+        // Do not announce an old scene as current after a concurrent switch.
+        std::unique_lock publish(publicationMutex,std::try_to_lock);
+        if(!publish.owns_lock()){publicationRetry=true;return;}
+        if(!pagedActive.load()||finishedEpoch!=overlay.scene){publicationRetry=true;return;}
+        if(value==1&&(sceneRevision!=overlay.visible||desiredView.latch().sequence!=view.sequence)){
+            publicationRetry=true;value=2;
+        }
+        pagedFrameStatus.store(value);
+    };
+    if(!compatible||!covered(mapping)||!composable(display)){
+        // On first open/context loss a prior vector frame may not exist. The
+        // background is explicitly a loading state, never complete blank ink.
+        clearFrame();status(progress==Progress::Failed?4:3);return;
+    }
+    auto eligible=[&](const auto& r){return r.shape&&r.revision>base.stamp.revision&&!display.erased(r.id,r.revision);};
+    try {
+        // Preflight every appended stroke's VBO before changing framebuffer.
+        // Stable live VBO prefixes may transfer ownership exactly once.
+        for(auto it=gpuFinished.begin();it!=gpuFinished.end();){
+            bool keep=false;for(size_t i=0;i<display.count;++i){const auto& row=display.rows[i];if(row.id==it->first&&eligible(row)){keep=true;break;}}
+            if(keep){++it;continue;}
+            auto& node=it->second;for(size_t j=0;j<3;++j)if(node.vbo[j]){gpuRequested.fetch_sub(node.storage[j]);glDeleteBuffers(1,&node.vbo[j]);}
+            auto old=it++;eraseGpuNode(old);
+        }
+        for(size_t i=0;i<display.count;++i){const auto& r=display.rows[i];if(!eligible(r))continue;
+            const auto rgba=r.shape->record->brush.rgba;
+            cacheFinished(r.id,Published{0,r.revision,r.shape,r.bytes,rgba,0});
+            auto& cached=gpuFinished.at(r.id);
+            auto staged=stagePagedFinished(cached);
+            if(staged!=PagedUpload::Ready){clearFrame();
+                if(staged==PagedUpload::Pending){++pagedUploadDeferrals;publicationRetry=true;status(3);}
+                else status(4);
+                return;
+            }
+        }
+    }catch(const std::bad_alloc&){clearFrame();status(4);return;}
+    if(glGetError()!=GL_NO_ERROR){clearFrame();status(4);return;}
+    bool liveReady=true;
+    if(current&&active.id){
+        // Background base transfer has already consumed actual credit.
+        // Stage the live geometry before changing the frame's pixels.
+        try {
+            FrameGrowth growth;
+            auto stable=snapshotUpload(growth,active.parts[2],active.id,2);
+            const auto cursorReserve=active.hasLast?12*sizeof(Vertex):0;
+            auto r=stagePagedLive(growth,active.id,2,stable,cursorReserve);
+            if(r==PagedUpload::Ready){auto tail=snapshotUpload(growth,active.parts[3],active.id,3,active.tailRevision);
+                r=stagePagedLive(growth,active.id,3,tail,cursorReserve);}
+            if(r==PagedUpload::Failed){clearFrame();status(4);return;}
+            liveReady=r==PagedUpload::Ready&&remainingPagedUpload()>=cursorReserve;
+        }catch(const std::bad_alloc&){clearFrame();status(4);return;}
+        if(!liveReady){++pagedUploadDeferrals;publicationRetry=true;}
+    }
+    const auto drawScene=[&](const sp::ViewportStamp& m,GLuint vbo,const sp::ViewportVector<sp::BatchStroke>& strokes){
+        if(dense&&!display.clearsBase(base.stamp.revision)){if(!pagedDenseActive.present(base.stamp)){retireDenseActive();return false;}}
+        else clearFrame();
+        glUseProgram(program);glUniform2f(screenLoc,float(width),float(height));
+        glUniform2f(cameraPanLoc,float(m.x),float(m.y));glUniform1f(cameraZoomLoc,float(m.zoom));
+        for(const auto& r:strokes){if(display.erased(r.id,base.stamp.revision))continue;const auto a=r.rgba;
+            coverageLayer({r.box.minX,r.box.minY,r.box.maxX,r.box.maxY},m.x,m.y,m.zoom,a[0],a[1],a[2],
+                [&]{drawCached(vbo,GLsizei(r.count),a[0],a[1],a[2],GLint(r.firstVertex));},a[3]);}
+        for(size_t i=0;i<display.count;++i){const auto& r=display.rows[i];if(!eligible(r))continue;auto& cached=gpuFinished.at(r.id);const auto a=cached.rgba;
+            coverageLayer({cached.minX,cached.minY,cached.maxX,cached.maxY},m.x,m.y,m.zoom,a[0],a[1],a[2],
+                [&]{drawCached(cached.vbo[2],cached.count[2],a[0],a[1],a[2]);},a[3]);}
+        // Retire live GPU storage after stable prefix adoption, not before.
+        for(auto it=gpuLive.begin();it!=gpuLive.end();){if(it->first==active.id){++it;continue;}
+            for(auto& part:it->second)if(part.vbo){gpuRequested.fetch_sub(part.capacityVertices*sizeof(Vertex));glDeleteBuffers(1,&part.vbo);liveVboCharge.fetch_sub(part.capacityVertices*sizeof(Vertex));}
+            it=gpuLive.erase(it);}
+        if(current&&active.id&&liveReady){
+            coverageLayer(active.bounds,m.x,m.y,m.zoom,.28f,.58f,1.f,[&]{
+                auto it=gpuLive.find(active.id);
+                if(it!=gpuLive.end())for(int part=2;part<=3;++part){const auto& mesh=it->second[part];
+                    if(active.parts[part].size())drawCached(mesh.vbo,GLsizei(active.parts[part].size()),.28f,.58f,1.f);}
+
+                if(active.hasLast){Mesh dot;
+                    if(active.hasFiltered&&std::hypot(active.lastX-active.filteredX,active.lastY-active.filteredY)>.03f)
+                        quad(dot,active.filteredX,active.filteredY,active.lastX,active.lastY,active.filteredRadius,active.radiusWorld);
+                    quad(dot,active.lastX,active.lastY,active.lastX,active.lastY,active.radiusWorld);draw(dot,.28f,.58f,1.f);}
+            });
+        }
+        glBindBuffer(GL_ARRAY_BUFFER,0);return glGetError()==GL_NO_ERROR;
+    };
+    const sp::ViewportVector<sp::BatchStroke> noStrokes;
+    const bool ok=dense?drawScene(mapping,0,noStrokes):pagedGpu.drawCovered(mapping,drawScene);
+    if(!ok){clearFrame();status(4);return;}
+    lastOverlay=display;lastMapping=mapping;lastBaseSerial=base.serial;
+    // The GL proof retires overlays only after a completed base has actually
+    // rendered; a canonical acknowledgement alone cannot erase visible ink.
+    {
+        std::unique_lock publish(publicationMutex,std::try_to_lock);
+        if(publish.owns_lock()&&pagedActive.load()&&finishedEpoch==overlay.scene&&base.stamp.revision>=pagedProofRev){
+            if(pagedProofRev!=base.stamp.revision||pagedProofScene!=overlay.scene){pagedProofDoc=overlay.doc;pagedProofScene=overlay.scene;pagedProofRev=base.stamp.revision;pagedRelease.store(true);}
+        }else if(!publish.owns_lock())publicationRetry=true;
+    }
+    if(dense&&current&&overlay.visible>base.stamp.revision){
+        for(size_t i=0;i<overlay.count;++i)if(overlay.rows[i].revision>base.stamp.revision&&(overlay.rows[i].clear||overlay.rows[i].deleted)){++denseLocalEdits;break;}}
+    status(progress==Progress::Failed?4:(current&&liveReady?1:2));
+}
+
 JNIEXPORT void JNICALL
 Java_com_infinipaint_demo_NativeBridge_render(
         JNIEnv*,
@@ -2296,6 +3259,14 @@ Java_com_infinipaint_demo_NativeBridge_render(
         jint mode
 ) {
 
+    if(pagedActive.load(std::memory_order_acquire)){
+        wasPagedGl=true;renderPagedFrame(mode);
+        peak(pagedFrameUploadHigh,frameUploadBytes);
+        if(frameUploadBytes>tablet::spans::ViewportGpu::frameUploadBytes)++pagedUploadViolations;
+        const auto status=pagedFrameStatus.load();if(status>=0&&status<=4)++pagedFrameCounts[size_t(status)];
+        return;
+    }
+    if(wasPagedGl){wasPagedGl=false;retireDenseIncoming();retireDenseActive();pagedGpu.close(tablet::spans::streamedViewportExchange());pagedGpu.contextLost(tablet::spans::streamedViewportExchange(),pagedContext.load());heldPagedOverlay={};heldPagedMapping={};heldPagedBaseSerial=0;pagedRelease.store(true); }
     const int64_t frameStartNs = profileNs();
     if (lastFrameStartNs != 0 && frameStartNs - lastFrameStartNs < 100000000LL) {
         sumFrameIntervalMs += (frameStartNs - lastFrameStartNs) / 1e6;
@@ -2702,7 +3673,7 @@ bool stage(std::unique_ptr<document::Document> candidate,size_t meshBudget) {
     }
     {
         std::lock_guard guard(stateMutex);
-        if(!live.empty() || saves.size() || (model && !suspended)) return false;
+        if(pagedActive.load() || !live.empty() || saves.size() || (model && !suspended)) return false;
     }
     stagedBytes=stagedLimit-meshBudget;
     if(!admits(0,0,0,replacement.size())) return false;

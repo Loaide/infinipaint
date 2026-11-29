@@ -40,3 +40,61 @@ GLuint glCreateShader(GLenum);void glShaderSource(GLuint,GLsizei,const GLchar*co
 #ifdef __cplusplus
 }
 #endif
+// Additional declarations for the real-driver Linux RGBA regression.
+typedef unsigned char GLubyte;
+#define GL_CURRENT_PROGRAM 0x8B8D
+#define GL_RENDERER 0x1F01
+#define GL_RGBA 0x1908
+#define GL_UNSIGNED_BYTE 0x1401
+#ifdef __cplusplus
+extern "C" {
+#endif
+void glReadPixels(GLint,GLint,GLsizei,GLsizei,GLenum,GLenum,void*);
+#ifdef __cplusplus
+}
+#endif
+// Transient ordered-frame compositor (real GLES2 driver tests).
+#define GL_DEPTH_TEST 0x0B71
+#define GL_DEPTH_BUFFER_BIT 0x0100
+#define GL_GEQUAL 0x0206
+#define GL_TEXTURE_2D 0x0DE1
+#define GL_TEXTURE0 0x84C0
+#define GL_TEXTURE_MIN_FILTER 0x2801
+#define GL_TEXTURE_MAG_FILTER 0x2800
+#define GL_TEXTURE_WRAP_S 0x2802
+#define GL_TEXTURE_WRAP_T 0x2803
+#define GL_NEAREST 0x2600
+#define GL_CLAMP_TO_EDGE 0x812F
+#define GL_FRAMEBUFFER 0x8D40
+#define GL_RENDERBUFFER 0x8D41
+#define GL_FRAMEBUFFER_BINDING 0x8CA6
+#define GL_COLOR_ATTACHMENT0 0x8CE0
+#define GL_DEPTH_ATTACHMENT 0x8D00
+#define GL_DEPTH_COMPONENT16 0x81A5
+#define GL_FRAMEBUFFER_COMPLETE 0x8CD5
+#define GL_MAX_TEXTURE_SIZE 0x0D33
+#define GL_MAX_RENDERBUFFER_SIZE 0x84E8
+#define GL_RED_BITS 0x0D52
+#define GL_GREEN_BITS 0x0D53
+#define GL_BLUE_BITS 0x0D54
+#define GL_DEPTH_BITS 0x0D56
+#ifdef __cplusplus
+extern "C" {
+#endif
+void glGenTextures(GLsizei,GLuint*);void glDeleteTextures(GLsizei,const GLuint*);void glActiveTexture(GLenum);void glBindTexture(GLenum,GLuint);void glTexParameteri(GLenum,GLenum,GLint);void glTexImage2D(GLenum,GLint,GLint,GLsizei,GLsizei,GLint,GLenum,GLenum,const void*);
+void glGenFramebuffers(GLsizei,GLuint*);void glDeleteFramebuffers(GLsizei,const GLuint*);void glBindFramebuffer(GLenum,GLuint);void glFramebufferTexture2D(GLenum,GLenum,GLenum,GLuint,GLint);GLenum glCheckFramebufferStatus(GLenum);
+void glGenRenderbuffers(GLsizei,GLuint*);void glDeleteRenderbuffers(GLsizei,const GLuint*);void glBindRenderbuffer(GLenum,GLuint);void glRenderbufferStorage(GLenum,GLenum,GLsizei,GLsizei);void glFramebufferRenderbuffer(GLenum,GLenum,GLenum,GLuint);
+void glClearDepthf(GLfloat);void glDepthRangef(GLfloat,GLfloat);void glDepthFunc(GLenum);void glDepthMask(GLboolean);
+#ifdef __cplusplus
+}
+#endif
+
+
+#define GL_TEXTURE1 0x84C1
+#ifdef __cplusplus
+extern "C" {
+#endif
+void glCopyTexSubImage2D(GLenum,GLint,GLint,GLint,GLint,GLint,GLsizei,GLsizei);
+#ifdef __cplusplus
+}
+#endif

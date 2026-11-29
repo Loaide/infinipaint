@@ -1,5 +1,6 @@
 #include "tablet/session.hpp"
 #include "document/codec.hpp"
+#include "document/change_wire.hpp"
 #include "document/canonical_range.hpp"
 #include <mutex>
 #include <limits>
@@ -167,19 +168,9 @@ JNIEXPORT jlongArray JNICALL STORE(row)(JNIEnv* e,jclass,jint index) {
 }
 JNIEXPORT jbyteArray JNICALL STORE(header)(JNIEnv* e,jclass,jint index) {
     return guarded(e,[&]{require(bool(saving));
-        const auto& v=saving->rows.at(index).value;
-        require(bool(v.ink));auto brush=v.ink->brush;brush.rgba=v.rgba();
-        wire::Header h;require(wire::header(brush,v.dx,v.dy,h));return bytes(e,h);});
-}
+        wire::Header h;require(changeHeader(saving->rows.at(index),h));return bytes(e,h);});}
 JNIEXPORT jbyteArray JNICALL STORE(data)(JNIEnv* e,jclass,jint index,jint chunk) {
-    return guarded(e,[&]{require(saving && chunk>=0 && chunk<550);
-        const auto& v=saving->rows.at(index).value;size_t start=chunk*wire::chunkSamples;
-        require(v.ink && start<v.ink->samples.size());
-        auto points=std::span(v.ink->samples).subspan(start);
-        points=points.first(std::min(points.size(),wire::chunkSamples));
-        std::vector<uint8_t> b(points.size()*wire::sampleBytes);
-        require(wire::samples(points,b));return bytes(e,b);});
-}
+    return guarded(e,[&]{require(bool(saving));std::vector<uint8_t> b;require(changeChunk(saving->rows.at(index),chunk,b));return bytes(e,b);});}
 JNIEXPORT void JNICALL STORE(ack)(JNIEnv* e,jclass) {
     guarded(e,[&]{require(tablet::acknowledge(saving));saving.reset();return true;});
 }

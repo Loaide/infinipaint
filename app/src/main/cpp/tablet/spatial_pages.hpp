@@ -17,6 +17,9 @@
 #include <fcntl.h>
 #include <limits>
 #include <memory>
+#include <optional>
+#include <bit>
+#include "document/source_digest.hpp"
 #include <span>
 #include <unistd.h>
 #include <sys/statvfs.h>
@@ -128,7 +131,13 @@ template<class T> struct Alloc {
 };
 struct Record {Box box{};Key key=0;uint64_t value=0;};
 static_assert(sizeof(Record)==32);
-enum Kind : uint32_t { SpatialLeaf=1,SpatialBranch,SequenceLeaf,SequenceBranch,LocatorLeaf,LocatorBranch,FreePage };
+enum Kind : uint32_t { SpatialLeaf=1,SpatialBranch,SequenceLeaf,SequenceBranch,LocatorLeaf,LocatorBranch,FreePage,SpanLeaf,SpanBranch };
+constexpr size_t spanFanout=orderFanout;
+// Derived compact layout, not the canonical wire format. Fixed-width lossless
+// records; no quantization beyond the existing conservative float bounds.
+constexpr size_t fixedSpanFanout=448, compactSpanFanout=896, compactSequenceFanout=1360, compactLocatorFanout=1632;
+constexpr uint32_t legacyPageMagic=0x49505331, compactPageMagic=0x49505332, compressedSpanMagic=0x49505333;
+inline bool spatialKind(uint32_t k) noexcept{return k==SpatialLeaf||k==SpatialBranch||k==SpanLeaf||k==SpanBranch;}
 constexpr size_t sequenceFanout=128;
 inline bool sequenceKind(uint32_t k) noexcept {return k==SequenceLeaf||k==SequenceBranch;}
 inline bool locatorKind(uint32_t k) noexcept {return k==LocatorLeaf||k==LocatorBranch;}
@@ -151,34 +160,185 @@ inline uint32_t crcExtend(uint32_t c,const unsigned char* p,size_t n) noexcept {
     return c;
 }
 struct Page {
-    uint32_t magic=0x49505331,kind=0,count=0,checksum=0;
+    uint32_t magic=legacyPageMagic,kind=0,count=0,checksum=0;
     std::array<Record,orderFanout> entries{};
     uint64_t parent=0; // parent page, or next free page
     std::array<unsigned char,pageBytes-24-sizeof(entries)> padding{};
+    // Span leaf metadata shares the native page's unused padding; ordinary
+    // spatial/order pages retain their v1 field layout. Branch records hold
+    // page IDs, never stroke IDs. Each group carries stable stroke/geometry
+    // identity and a bounded consecutive ordinal range.
+    uint64_t spanGeometry(size_t i)const noexcept {uint64_t v=0;std::memcpy(&v,padding.data()+i*sizeof(v),sizeof(v));return v;}
+    void setSpanGeometry(size_t i,uint64_t v)noexcept{std::memcpy(padding.data()+i*sizeof(v),&v,sizeof(v));}
+    bool compressedSpan()const noexcept{return magic==compressedSpanMagic;}
+    bool compact()const noexcept{return magic==compactPageMagic||compressedSpan();}
+    size_t packedWidth()const noexcept{return kind==SpanLeaf||kind==SpanBranch?36:sequenceKind(kind)?12:10;}
+    // The header and parent word keep their legacy offsets. Compact payload
+    // uses both existing record storage and padding, skipping the parent.
+    void packedTransfer(size_t offset,void* data,size_t n,bool write) noexcept {
+        assert(offset+n<=sizeof(entries)+padding.size());
+        auto* bytes=static_cast<unsigned char*>(data);
+        auto transfer=[&](unsigned char* dst,size_t count){if(write)std::memcpy(dst,bytes,count);else std::memcpy(bytes,dst,count);bytes+=count;};
+        if(offset<sizeof(entries)){auto k=std::min(n,sizeof(entries)-offset);transfer(reinterpret_cast<unsigned char*>(entries.data())+offset,k);offset+=k;n-=k;}
+        if(n)transfer(padding.data()+offset-sizeof(entries),n);
+    }
+    void packedRead(size_t offset,void* data,size_t n)const noexcept {
+        // read mode does not modify the page.
+        const_cast<Page*>(this)->packedTransfer(offset,data,n,false);
+    }
+    // Page-local unsigned minima and byte-width deltas. Float bit patterns
+    // are encoded losslessly, including negative zero. Fixed 63-byte layout
+    // header; each record has the same stride within its page. No lossy bounds,
+    // ID narrowing, dictionary, allocator or external compression library.
+    static constexpr size_t spanColumns=7,spanLayoutBytes=spanColumns*9;
+    using SpanValues=std::array<uint64_t,spanColumns>;
+    static constexpr SpanValues spanMax{UINT32_MAX,UINT32_MAX,UINT32_MAX,UINT32_MAX,INT64_MAX,INT64_MAX,UINT32_MAX};
+    struct SpanLayout {
+        SpanValues base{};std::array<uint8_t,spanColumns> width{};size_t stride=0;
+        bool fits(size_t n)const noexcept{return n&&n<=compactSpanFanout&&stride*n<=pageBytes-24-spanLayoutBytes;}
+    };
+    static SpanValues spanValues(Record r,uint64_t geometry,bool leaf)noexcept{
+        return {std::bit_cast<uint32_t>(r.box.minX),std::bit_cast<uint32_t>(r.box.minY),std::bit_cast<uint32_t>(r.box.maxX),std::bit_cast<uint32_t>(r.box.maxY),uint64_t(r.key),geometry,leaf?((r.value>>32)<<6)|((r.value&UINT32_MAX)-1):0};
+    }
+    static bool validSpanRecord(Record r,uint64_t geometry,bool leaf)noexcept{
+        auto first=r.value>>32,n=r.value&UINT32_MAX;
+        return r.box.valid()&&r.key>0&&(leaf?(geometry>0&&geometry<=INT64_MAX&&n&&n<=64&&first<=1000001-n):(!geometry&&!r.value));
+    }
+    template<class Get> static std::optional<SpanLayout> layout(size_t count,bool leaf,Get&& get){
+        if(!count||count>compactSpanFanout)return {};
+        SpanLayout l{};SpanValues max{};l.base.fill(UINT64_MAX);
+        for(size_t i=0;i<count;++i){auto [record,geometry]=get(i);if(!validSpanRecord(record,geometry,leaf))throw Failure::Invalid;
+            auto values=spanValues(record,geometry,leaf);for(size_t c=0;c<spanColumns;++c){l.base[c]=std::min(l.base[c],values[c]);max[c]=std::max(max[c],values[c]);}}
+        for(size_t c=0;c<spanColumns;++c){l.width[c]=uint8_t((std::bit_width(max[c]-l.base[c])+7)/8);l.stride+=l.width[c];}
+        if(!l.fits(count))return {};
+        return l;
+    }
+    bool readSpanLayout(SpanLayout& l)const noexcept{
+        if(!compressedSpan()||(kind!=SpanLeaf&&kind!=SpanBranch)||!count||count>compactSpanFanout)return false;
+        l={};for(size_t c=0;c<spanColumns;++c){packedRead(c*9,&l.base[c],8);packedRead(c*9+8,&l.width[c],1);
+            if(l.base[c]>spanMax[c]||l.width[c]>(c==4||c==5?8:4))return false;
+            l.stride+=l.width[c];}
+        return l.fits(count);
+    }
+    bool decodeSpan(size_t i,const SpanLayout& l,Record& record,uint64_t& geometry)const noexcept{
+        if(i>=count)return false;
+        SpanValues values{};auto pos=spanLayoutBytes+i*l.stride;
+        for(size_t c=0;c<spanColumns;++c){uint64_t delta=0;packedRead(pos,&delta,l.width[c]);pos+=l.width[c];
+            if(delta>spanMax[c]-l.base[c])return false;
+            values[c]=l.base[c]+delta;}
+        record={{std::bit_cast<float>(uint32_t(values[0])),std::bit_cast<float>(uint32_t(values[1])),std::bit_cast<float>(uint32_t(values[2])),std::bit_cast<float>(uint32_t(values[3]))},Key(values[4]),0};
+        geometry=values[5];if(kind==SpanLeaf)record.value=((values[6]>>6)<<32)|((values[6]&63)+1);else if(values[6])return false;
+        return validSpanRecord(record,geometry,kind==SpanLeaf);
+    }
+    template<class Get> void encodeSpan(size_t n,uint32_t level,Get&& get){
+        if(level>16)throw Failure::Invalid;
+        auto l=layout(n,level==0,get);if(!l)throw Failure::Capacity;
+        *this=Page{};magic=compressedSpanMagic;kind=level?SpanBranch:SpanLeaf;parent=level;count=uint32_t(n);
+        for(size_t c=0;c<spanColumns;++c){packedTransfer(c*9,&l->base[c],8,true);packedTransfer(c*9+8,&l->width[c],1,true);}
+        for(size_t i=0;i<n;++i){auto [r,g]=get(i);auto values=spanValues(r,g,level==0);auto pos=spanLayoutBytes+i*l->stride;
+            for(size_t c=0;c<spanColumns;++c){auto delta=values[c]-l->base[c];packedTransfer(pos,&delta,l->width[c],true);pos+=l->width[c];}}
+    }
+    Record record(size_t i)const noexcept {
+        if(!compact())return entries[i];
+        if(compressedSpan()){SpanLayout l{};Record r{};uint64_t geometry=0;if(!readSpanLayout(l)||!decodeSpan(i,l,r,geometry))return {};return r;}
+        Record r{};auto off=i*packedWidth();
+        if(kind==SpanLeaf||kind==SpanBranch){uint32_t range=0;packedRead(off,&r.box,16);packedRead(off+16,&r.key,8);packedRead(off+32,&range,4);
+            if(kind==SpanLeaf)r.value=(uint64_t(range>>6)<<32)|uint64_t((range&63)+1);else r.value=range;
+        }else{packedRead(off,&r.key,8);if(sequenceKind(kind)){uint32_t v=0;packedRead(off+8,&v,4);r.value=v;}else{uint16_t v=0;packedRead(off+8,&v,2);r.value=v;}}
+        return r;
+    }
+    uint64_t geometryAt(size_t i)const noexcept {if(!compact())return spanGeometry(i);if(compressedSpan()){SpanLayout l{};Record r{};uint64_t g=0;return readSpanLayout(l)&&decodeSpan(i,l,r,g)?g:0;}uint64_t v=0;packedRead(i*36+24,&v,8);return v;}
+    void setPacked(size_t i,Record r,uint64_t geometry=0){
+        if(compressedSpan()){
+            if(i>=count)throw Failure::Invalid;
+            std::array<Record,compactSpanFanout> records{};std::array<uint64_t,compactSpanFanout> geometries{};SpanLayout l{};if(!readSpanLayout(l))throw Failure::Invalid;
+            for(size_t j=0;j<count;++j)if(!decodeSpan(j,l,records[j],geometries[j]))throw Failure::Invalid;
+            records[i]=r;geometries[i]=geometry;auto get=[&](size_t j){return std::pair{records[j],geometries[j]};};encodeSpan(count,uint32_t(parent),get);return;
+        }
+        if(!compact()||i>=(kind==SpanLeaf||kind==SpanBranch?fixedSpanFanout:sequenceKind(kind)?compactSequenceFanout:compactLocatorFanout))throw Failure::Invalid;
+        auto off=i*packedWidth();
+        if(kind==SpanLeaf||kind==SpanBranch){uint32_t range=0;const auto first=r.value>>32,n=r.value&UINT32_MAX;
+            if(kind==SpanLeaf){if(!n||n>64||first>1000001-n||!geometry||geometry>INT64_MAX)throw Failure::Invalid;range=uint32_t((first<<6)|(n-1));}
+            else if(geometry||r.value)throw Failure::Invalid;
+            packedTransfer(off,&r.box,16,true);packedTransfer(off+16,&r.key,8,true);packedTransfer(off+24,&geometry,8,true);packedTransfer(off+32,&range,4,true);
+        }else{packedTransfer(off,&r.key,8,true);if(sequenceKind(kind)){if(r.value>UINT32_MAX)throw Failure::Invalid;auto v=uint32_t(r.value);packedTransfer(off+8,&v,4,true);}else{if(r.value>UINT16_MAX)throw Failure::Invalid;auto v=uint16_t(r.value);packedTransfer(off+8,&v,2,true);}}
+    }
     uint32_t digest() const noexcept {
         const auto* p=reinterpret_cast<const unsigned char*>(this);
         return ~crcExtend(crcExtend(UINT32_MAX,p,12),p+16,pageBytes-16);
     }
     bool structural() const noexcept {
-        if(magic!=0x49505331||kind<SpatialLeaf||kind>FreePage)return false;
+        if((magic!=legacyPageMagic&&!compact())||kind<SpatialLeaf||kind>SpanBranch||(compact()&&(kind==SpatialLeaf||kind==SpatialBranch||kind==FreePage))||(compressedSpan()&&kind!=SpanLeaf&&kind!=SpanBranch))return false;
+        if(kind==SpanLeaf||kind==SpanBranch){
+            if(!count||count>(compressedSpan()?compactSpanFanout:compact()?fixedSpanFanout:spanFanout)||(kind==SpanLeaf?parent!=0:parent==0||parent>16))return false;
+            if(compressedSpan()){SpanLayout l{};if(!readSpanLayout(l))return false;for(size_t i=0;i<count;++i){Record r{};uint64_t g=0;if(!decodeSpan(i,l,r,g))return false;}return true;}
+            for(size_t i=0;i<count;++i){const auto r=record(i);if(!r.box.valid()||r.key<=0)return false;
+                const auto geometry=geometryAt(i),first=r.value>>32,n=r.value&UINT32_MAX;
+                if(kind==SpanLeaf){if(!geometry||geometry>INT64_MAX||!n||n>64||first>1000001-n)return false;}
+                else if(geometry||r.value)return false;
+            }
+            return true;
+        }
         if(kind==FreePage)return count==0;
-        if(!count||count>(kind<=SpatialBranch?spatialFanout:sequenceKind(kind)?sequenceFanout:orderFanout))return false;
+        if(!count||count>(kind<=SpatialBranch?spatialFanout:sequenceKind(kind)?(compact()?compactSequenceFanout:sequenceFanout):(compact()?compactLocatorFanout:orderFanout)))return false;
         if(kind==SpatialLeaf&&parent!=0)return false;
         if(kind==SpatialBranch&&(parent==0||parent>16))return false;
         if(kind<=SpatialBranch)for(size_t i=0;i<count;++i)if(!entries[i].box.valid()||entries[i].key<=0||entries[i].value!=0)return false;
         if(kind>=SequenceLeaf)for(size_t i=0;i<count;++i){
-            const auto& r=entries[i];
-            if(r.key<=0||(kind==SequenceLeaf?r.value!=0:r.value==0))return false;
-            if(locatorKind(kind)&&i&&entries[i-1].key>=r.key)return false;
+            const auto r=record(i);
+            if(r.key<=0||(kind==SequenceLeaf?r.value>1000001:r.value==0))return false;
+            if(locatorKind(kind)&&i&&record(i-1).key>=r.key)return false;
         }
         return true;
     }
     bool valid() const noexcept {return structural()&&checksum==digest();}
 };
 static_assert(sizeof(Page)==pageBytes && offsetof(Page,entries)==16);
+static_assert(sizeof(Page::padding)>=spanFanout*sizeof(uint64_t));
+// A single-owner transactional derived backing. A backend owns one durable
+// image and only touched pages are changed by an edit. A transaction may
+// fail or be cancelled; the old committed generation is then untouched.
+// This port is NOT a canonical storage authority. Native page ABI is v1 LE.
+struct GenerationIdentity {
+    std::array<uint8_t,16> document{};
+    int64_t revision=0;
+    engine::document::Digest source{};
+    uint32_t recipe=1;
+    bool operator==(const GenerationIdentity&) const=default;
+    bool valid() const noexcept{return revision>=0&&recipe==1;}
+};
+struct GenerationState {
+    GenerationIdentity identity{};
+    uint64_t pages=0,freeHead=0,spatialRoot=0,sequenceRoot=0,locatorRoot=0,count=0;
+    Key tail=0;
+    uint64_t sequencePages=0,locatorPages=0,freePages=0,spanGroups=0;
+    uint32_t indexKind=1; // 1: coarse whole-stroke, 2: global span groups
+    bool valid(uint64_t limit) const noexcept {
+        if(!identity.valid()||(indexKind!=1&&indexKind!=2)||(indexKind==1&&spanGroups)||pages>limit/pageBytes||(indexKind==2&&(spanGroups<count||spanGroups>pages*compactSpanFanout))||freeHead>pages||spatialRoot>pages||sequenceRoot>pages||locatorRoot>pages||
+            sequencePages>pages||locatorPages>pages-sequencePages||freePages>pages-sequencePages-locatorPages||
+            count>pages*(indexKind==2?compactLocatorFanout:orderFanout)||tail<0||bool(freeHead)!=bool(freePages))return false;
+        if(!count)return !spanGroups&&!tail&&!spatialRoot&&!sequenceRoot&&!locatorRoot&&!sequencePages&&!locatorPages&&freePages==pages;
+        return identity.revision>0&&tail>0&&spatialRoot&&sequenceRoot&&locatorRoot&&sequencePages&&locatorPages&&
+            spatialRoot!=sequenceRoot&&spatialRoot!=locatorRoot&&sequenceRoot!=locatorRoot&&pages>sequencePages+locatorPages+freePages;
+    }
+};
+class PageBacking {
+public:
+    virtual ~PageBacking()=default;
+    virtual std::optional<GenerationState> load()=0;
+    virtual void begin(bool replace)=0;
+    virtual void get(uint64_t id,Page& page)=0;
+    virtual void put(uint64_t id,const Page& page)=0;
+    virtual void commit(const GenerationState& state)=0;
+    virtual void abort() noexcept=0;
+};
 class PageFile {
     Stats& stats_;
     int fd_=-1;uint64_t pages_=0,clock_=0,limit_=diskLimit,free_=0;
+    PageBacking* backing_=nullptr; // nonowning; worker must outlive PageFile
+    bool attached_=false,transaction_=false;
+    bool active() const noexcept{return fd_>=0||attached_;}
+    void transaction(){if(!backing_||!attached_)throw Failure::Invalid;if(!transaction_){backing_->begin(false);transaction_=true;}}
 #ifndef __ANDROID__
     int64_t failWrite_=-1;
 #endif
@@ -203,8 +363,9 @@ class PageFile {
         }
         if(failWrite_>0)--failWrite_;
 #endif
-        if(!transfer(fd_,&p,sizeof(p),off_t((id-1)*pageBytes),true)) throw Failure::Io;
-        if(p.kind>=SequenceLeaf&&!spatialFree){++stats_.order.writes;stats_.order.writeBytes+=pageBytes;}
+        if(attached_){transaction();backing_->put(id,p);}
+        else if(!transfer(fd_,&p,sizeof(p),off_t((id-1)*pageBytes),true)) throw Failure::Io;
+        if(!spatialKind(p.kind)&&!spatialFree){++stats_.order.writes;stats_.order.writeBytes+=pageBytes;}
         else ++stats_.compact.writes;
     }
     void flushSlot(Slot& slot) {
@@ -217,7 +378,7 @@ class PageFile {
         if(!p.structural())throw Failure::Invalid;
         p.checksum=p.digest();
         if(batchingSpatial_){
-            if(p.kind>SpatialBranch&&!(p.kind==FreePage&&spatialFree))throw Failure::Invalid;
+            if(!spatialKind(p.kind)&&!(p.kind==FreePage&&spatialFree))throw Failure::Invalid;
             for(auto& slot:cache_)if(slot.id==id){slot.page=p;slot.age=++clock_;slot.dirty=true;return;}
             auto& slot=victim();flushSlot(slot);slot.page=p;slot.id=id;slot.age=++clock_;slot.dirty=true;return;
         }
@@ -226,10 +387,12 @@ class PageFile {
     }
 
 public:
-    explicit PageFile(Stats& s,uint64_t limit=diskLimit):stats_(s),limit_(limit){}
+    explicit PageFile(Stats& s,uint64_t limit=diskLimit,PageBacking* backing=nullptr):stats_(s),limit_(limit),backing_(backing){}
     ~PageFile(){reset();}
     PageFile(const PageFile&)=delete;PageFile& operator=(const PageFile&)=delete;
     void reset() noexcept {
+        if(transaction_)backing_->abort();
+        transaction_=attached_=false;
         if(fd_>=0) ::close(fd_);
         fd_=-1;pages_=clock_=free_=0;stats_.diskBytes=0;
         stats_.order.sequencePages=stats_.order.locatorPages=stats_.order.freePages=0;
@@ -239,7 +402,9 @@ public:
         batchingSpatial_=false;for(auto& s:cache_) {s.id=0;s.age=0;s.dirty=false;}
     }
     void create(const char* directory,uint64_t required) {
-        reset();char name[4096];
+        reset();
+        if(backing_){if(required>limit_)throw Failure::Capacity;backing_->begin(true);attached_=transaction_=true;return;}
+        char name[4096];
         if(!directory||!*directory) throw Failure::Io;
         const auto n=std::snprintf(name,sizeof(name),"%s/ip-spatial-XXXXXX",directory);
         if(n<=0||size_t(n)>=sizeof(name)) throw Failure::Io;
@@ -254,14 +419,14 @@ public:
         if(uint64_t(v.f_bavail)<(required+keepFree+v.f_frsize-1)/v.f_frsize) {reset();throw Failure::Capacity;}
     }
     uint64_t write(Page& p) {
-        if(fd_<0) throw Failure::Io;
+        if(!active()) throw Failure::Io;
         if(p.kind==FreePage)throw Failure::Invalid;
         uint64_t id;
         if(free_) {
             Work w;id=free_;const auto& old=read(id,w);
             if(old.kind!=FreePage||old.parent==id||old.parent>pages_)throw Failure::Invalid;
             free_=old.parent;--stats_.order.freePages;
-            if(p.kind<=SpatialBranch){++stats_.compact.reused;stats_.compact.compactReads+=w.reads;stats_.compact.compactHits+=w.hits;}
+            if(spatialKind(p.kind)){++stats_.compact.reused;stats_.compact.compactReads+=w.reads;stats_.compact.compactHits+=w.hits;}
             else {++stats_.order.reused;stats_.order.maintenanceReads+=w.reads;stats_.order.maintenanceHits+=w.hits;}
         }else{
             if(pages_>=limit_/pageBytes) throw Failure::Capacity;
@@ -275,12 +440,12 @@ public:
         return id;
     }
     void overwrite(uint64_t id,Page& p) {
-        if(!id||id>pages_||fd_<0||p.kind==FreePage)throw Failure::Invalid;
+        if(!id||id>pages_||!active()||p.kind==FreePage)throw Failure::Invalid;
         store(id,p);
     }
     void release(uint64_t id,uint32_t kind) {
-        if(!id||id>pages_||fd_<0||(kind<SpatialLeaf||kind>=FreePage))throw Failure::Invalid;
-        Page p{};p.kind=FreePage;p.parent=free_;store(id,p,kind<=SpatialBranch);free_=id;
+        if(!id||id>pages_||!active()||(kind<SpatialLeaf||kind>SpanBranch||kind==FreePage))throw Failure::Invalid;
+        Page p{};p.kind=FreePage;p.parent=free_;store(id,p,spatialKind(kind));free_=id;
         if(sequenceKind(kind))--stats_.order.sequencePages;else if(locatorKind(kind))--stats_.order.locatorPages;else ++stats_.compact.released;
         ++stats_.order.freePages;
     }
@@ -295,14 +460,34 @@ public:
         batchingSpatial_=false;
     }
     const Page& read(uint64_t id,Work& work) {
-        if(!id||id>pages_||fd_<0) throw Failure::Invalid;
+        if(!id||id>pages_||!active()) throw Failure::Invalid;
         for(auto& s:cache_)if(s.id==id){s.age=++clock_;++work.hits;return s.page;}
         auto& slot=victim();flushSlot(slot);slot.id=0; // never publish a partial or invalid read
         ++work.reads;
-        if(!transfer(fd_,&slot.page,sizeof(Page),off_t((id-1)*pageBytes),false)) throw Failure::Io;
+        if(attached_)backing_->get(id,slot.page);
+        else if(!transfer(fd_,&slot.page,sizeof(Page),off_t((id-1)*pageBytes),false)) throw Failure::Io;
         if(!slot.page.valid()) throw Failure::Invalid;
         slot.id=id;slot.age=++clock_;return slot.page;
     }
+
+    bool persistent()const noexcept{return backing_!=nullptr;}
+    std::optional<GenerationState> reopen(const GenerationIdentity& identity){
+        reset();if(!backing_)return {};
+        auto state=backing_->load();if(!state||state->identity!=identity)return {};
+        if(!state->valid(limit_))throw Failure::Invalid;
+        attached_=true;pages_=state->pages;free_=state->freeHead;
+        stats_.diskBytes=pages_*pageBytes;peak(stats_.diskPeak,pages_*pageBytes);
+        stats_.order.sequencePages=state->sequencePages;stats_.order.locatorPages=state->locatorPages;stats_.order.freePages=state->freePages;
+        return state;
+    }
+    void publish(GenerationState state){
+        if(!attached_||batchingSpatial_)throw Failure::Invalid;
+        state.pages=pages_;state.freeHead=free_;state.sequencePages=stats_.order.sequencePages.load();state.locatorPages=stats_.order.locatorPages.load();state.freePages=stats_.order.freePages.load();
+        if(!state.valid(limit_))throw Failure::Invalid;
+        transaction();backing_->commit(state);transaction_=false;
+    }
+    uint64_t pages()const noexcept{return pages_;}
+    uint64_t freeHeadValue()const noexcept{return free_;}
 
 #ifndef __ANDROID__
     uint64_t pageCount()const noexcept{return pages_;}
@@ -337,6 +522,8 @@ class Index {
     size_t count_=0,overlayCount_=0,nodeCount_=0;
     Key tail_=0;
     bool ready_=false;
+    std::optional<GenerationIdentity> durableIdentity_;
+    bool dirtySinceDurable_=false;
     std::array<Overlay,overlayLimit> overlay_{};
     std::array<uint16_t,overlayLimit> overlayOrder_{};
     std::array<Node,2*overlayLimit> nodes_{};
@@ -594,17 +781,28 @@ class Index {
     void failure(Failure f) noexcept {
         switch(f){case Failure::Capacity:++stats_.capacity;break;case Failure::Io:++stats_.ioFaults;break;case Failure::Invalid:++stats_.invalid;break;case Failure::Cancelled:++stats_.cancelled;break;case Failure::OverlayFull:++stats_.compactions;break;}
     }
+    template<class Mark,class Stop,class CheckId> std::pair<Box,uint64_t> auditSpatial(uint64_t id,int expected,Mark& mark,Stop& stop,CheckId& checkId,Work& w){
+        if(stop())throw Failure::Cancelled;
+        mark(id);auto p=file_.read(id,w);
+        if((p.kind!=SpatialLeaf&&p.kind!=SpatialBranch)||p.parent>16||(expected>=0&&p.parent!=uint64_t(expected))||((p.kind==SpatialLeaf)!=(p.parent==0)))throw Failure::Invalid;
+        Box bound=p.entries[0].box;uint64_t count=0;
+        for(uint32_t i=0;i<p.count;++i){const auto& row=p.entries[i];bound=cover(bound,row.box);
+            if(p.kind==SpatialBranch){auto [box,n]=auditSpatial(uint64_t(row.key),int(p.parent)-1,mark,stop,checkId,w);if(!contains(row.box,box)||n>UINT64_MAX-count)throw Failure::Invalid;count+=n;}
+            else{checkId(row.key);++count;}
+        }
+        return {bound,count};
+    }
 public:
     enum class Result { Ok,Unavailable,Cancelled,Overflow };
-    explicit Index(Stats& stats,bool(*admits)(size_t)=nullptr,uint64_t ram=ramLimit,uint64_t disk=diskLimit):
-        stats_(stats),budget_{stats,admits,ram},file_(stats,std::min(disk,diskLimit)),diskLimit_(std::min(disk,diskLimit)),order_(file_,budget_,stats.order),ranked_(Alloc<Ranked>(budget_)){}
+    explicit Index(Stats& stats,bool(*admits)(size_t)=nullptr,uint64_t ram=ramLimit,uint64_t disk=diskLimit,PageBacking* backing=nullptr):
+        stats_(stats),budget_{stats,admits,ram},file_(stats,std::min(disk,diskLimit),backing),diskLimit_(std::min(disk,diskLimit)),order_(file_,budget_,stats.order),ranked_(Alloc<Ranked>(budget_)){}
     ~Index(){reset();}
     Index(const Index&)=delete;Index& operator=(const Index&)=delete;
     bool ready() const noexcept {return ready_;}
     size_t count() const noexcept {return count_;}
     Key tail() const noexcept {return tail_;}
     void reset() noexcept {
-        ready_=false;stats_.ready=stats_.baseRows=stats_.overlayRows=stats_.overlayActive=0;
+        ready_=false;durableIdentity_.reset();dirtySinceDurable_=false;stats_.ready=stats_.baseRows=stats_.overlayRows=stats_.overlayActive=0;
         rankCache_.fill({});
         endUpdate(false);order_.reset();file_.reset();spatialRoot_=0;count_=overlayCount_=nodeCount_=0;tail_=0;
         {std::vector<Ranked,Alloc<Ranked>> empty{Alloc<Ranked>(budget_)};ranked_.swap(empty);}
@@ -632,6 +830,43 @@ public:
             count_=count;ready_=true;stats_.baseRows=count;stats_.ready=1;++stats_.builds;
         }catch(const Failure& f){failure(f);reset();}catch(const std::bad_alloc&){failure(Failure::Capacity);reset();}catch(...){failure(Failure::Invalid);reset();}
         const auto ns=elapsed(start);stats_.buildNs+=ns;peak(stats_.buildMaxNs,ns);return ready_;
+    }
+    // Caller must have completed independent canonical validation and bound
+    // this exact identity to the current durable SQLite revision. This does
+    // not make a derived root authoritative. Publish after source commit.
+    template<class Stop> bool publishDurable(const GenerationIdentity& identity,Stop& stop) noexcept {
+        if(!file_.persistent()||!ready_||updating_||!identity.valid())return false;
+        try{
+            if(durableIdentity_&&(identity.document!=durableIdentity_->document||identity.revision<durableIdentity_->revision||
+                (identity.revision==durableIdentity_->revision&&(dirtySinceDurable_||identity!=*durableIdentity_))))throw Failure::Invalid;
+            if(stop())throw Failure::Cancelled;
+            if(overlayCount_&&!compactOverlay(stop))return false;
+            if(stop())throw Failure::Cancelled;
+            GenerationState state{};state.identity=identity;state.spatialRoot=spatialRoot_;state.sequenceRoot=order_.sequenceRoot();state.locatorRoot=order_.locatorRoot();state.count=count_;state.tail=tail_;
+            file_.publish(state);durableIdentity_=identity;dirtySinceDurable_=false;return true;
+        }catch(const Failure& f){failure(f);reset();}catch(...){failure(Failure::Invalid);reset();}return false;
+    }
+    template<class Stop> bool openDurable(const GenerationIdentity& identity,Stop& stop) noexcept {
+        reset();if(!identity.valid())return false;
+        try{
+            auto state=file_.reopen(identity);if(!state)return false;
+            if(state->indexKind!=1)throw Failure::Invalid;
+            // Fixed page reachability bitmap + bounded rank-membership bitmap.
+            // Audit every page before making the roots queryable. No raw/mesh
+            // or all-resident ID map is needed; canonical source is separate.
+            std::array<uint8_t,diskLimit/pageBytes+1> marked{};uint64_t markedCount=0;Work w{};
+            auto mark=[&](uint64_t page){if(!page||page>state->pages||marked[page])throw Failure::Invalid;marked[page]=1;++markedCount;};
+            order_.restore(state->sequenceRoot,state->locatorRoot,size_t(state->count),state->tail,state->sequencePages,state->locatorPages,mark,stop,w);
+            std::vector<uint8_t,Alloc<uint8_t>> ranks((state->count+7)/8,0,Alloc<uint8_t>(budget_));
+            auto checkId=[&](Key key){if(stop())throw Failure::Cancelled;auto rank=order_.rank(key,w,false);if(!rank||rank>state->count)throw Failure::Invalid;--rank;auto bit=uint8_t(1u<<(rank%8));if(ranks[rank/8]&bit)throw Failure::Invalid;ranks[rank/8]|=bit;};
+            if(state->spatialRoot&&auditSpatial(state->spatialRoot,-1,mark,stop,checkId,w).second!=state->count)throw Failure::Invalid;
+            uint64_t free=state->freeHead,n=0;
+            while(free){if(stop())throw Failure::Cancelled;mark(free);const auto& page=file_.read(free,w);if(page.kind!=FreePage)throw Failure::Invalid;free=page.parent;++n;}
+            if(stop())throw Failure::Cancelled;
+            if(n!=state->freePages||markedCount!=state->pages)throw Failure::Invalid;
+            spatialRoot_=state->spatialRoot;tail_=state->tail;count_=size_t(state->count);ready_=true;durableIdentity_=identity;
+            stats_.baseRows=count_;stats_.ready=1;return true;
+        }catch(const Failure& f){failure(f);reset();}catch(const std::bad_alloc&){failure(Failure::Capacity);reset();}catch(...){failure(Failure::Invalid);reset();}return false;
     }
     // Only called by the validated splice adapter. While mutating, no query
     // runs on the sole planner owner. Failure discards the entire generation.
@@ -682,7 +917,7 @@ public:
     }
     void finishUpdate(Key tail) {
         if(!ready_||!updating_||count_!=order_.count()||bool(count_)!=bool(tail))throw Failure::Invalid;
-        tail_=tail;size_t active=0;nodeCount_=0;
+        tail_=tail;dirtySinceDurable_=true;size_t active=0;nodeCount_=0;
         for(size_t i=0;i<overlayCount_;++i)if(overlay_[i].present)overlayOrder_[active++]=uint16_t(i);
         if(active)buildOverlay(0,active);
         stats_.overlayRows=overlayCount_;stats_.overlayActive=active;++stats_.incremental;endUpdate(true);

@@ -20,6 +20,7 @@ final class FingerNavigation<E> {
 
     void cancel() { first = second = -1; }
     boolean pinching() { return second >= 0; }
+    boolean tracking() { return first >= 0; }
 
     void down(E e, int id) {
         if (id < 0 || id == first || second >= 0) return;

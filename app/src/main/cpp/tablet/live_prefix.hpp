@@ -52,15 +52,16 @@ public:
     public:
         View()=default;
         size_t size() const noexcept {return count;}
-        template<class F> void visit(size_t offset,F&& f) const {
-            assert(offset<=count);
-            while(offset<count) {
+        template<class F> void visitRange(size_t offset,size_t end,F&& f) const {
+            assert(offset<=end&&end<=count);
+            while(offset<end) {
                 const size_t local=offset%PageSize;
-                const size_t n=std::min(count-offset,PageSize-local);
+                const size_t n=std::min(end-offset,PageSize-local);
                 f(offset,std::span<const T>(directory->at(offset/PageSize).values.data()+local,n));
                 offset+=n;
             }
         }
+        template<class F> void visit(size_t offset,F&& f) const {visitRange(offset,count,std::forward<F>(f));}
     };
     // Fallible preparation only. Failure leaves the previous directory/count
     // intact. New pages are reserved before the input transaction commits.

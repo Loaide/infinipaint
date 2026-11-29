@@ -1,0 +1,28 @@
+=== edit-first.log ===
+PASS complete viewport: packets=4152 groups=68 metadata selections=4 exact oracle; once-per-stroke verification; empty/single, late cancellation and callback fault, stale revision, retry
+PASS aggregate 8 MiB vertex ceiling: late-page rejection and targeted recovery
+PASS continuation limits: 140 one-packet groups, 16,385-packet overflow, invalid window and targeted recovery
+PASS JNI catalog: cold/reopen, exact ordered legacy coefficients, bounded warm direct seeking, long targeted stroke, overflow, revision/UUID/thread/stale token, cancellation and corrupt/extra/short chunk, callback exception; packets=242 warm counters=[1, 2, 2, 4, 8354, 8404, 86016, 1048832]
+=== edit-test1.log ===
+PASS complete viewport: packets=4152 groups=68 metadata selections=4 exact oracle; once-per-stroke verification; empty/single, late cancellation and callback fault, stale revision, retry
+PASS aggregate 8 MiB vertex ceiling: late-page rejection and targeted recovery
+PASS continuation limits: 140 one-packet groups, 16,385-packet overflow, invalid window and targeted recovery
+PASS derived edit bridge: append/remove/replace, abort, no full source walk/rebuild, durable reopen fingerprint, missing neighbor rejects and canonical recovery
+PASS JNI catalog: cold/reopen, exact ordered legacy coefficients, bounded warm direct seeking, long targeted stroke, overflow, revision/UUID/thread/stale token, cancellation and corrupt/extra/short chunk, callback exception; packets=242 warm counters=[1, 2, 2, 4, 8354, 8404, 86016, 1048832]
+=== edit-sqlite1.log ===
+diagnostics/m04_span_sqlite_host_test.java:9: warning: auxiliary class SpanJniHostTest in diagnostics/m04_span_jni_test.java should not be accessed from outside its own source file
+import static com.infinipaint.storage.SpanJniHostTest.*;
+                                     ^
+error: warnings found and -Werror specified
+1 error
+1 warning
+=== edit-sqlite2.log ===
+PASS actual DocumentDatabase + host SQLite: rollback, reservation, append, idempotent retry, multi-row remove/replace, geometry identity restore, durable reopen, Clear stale/rebuild, selected document preserved
+=== edit-sqlite3.log ===
+PASS actual DocumentDatabase + host SQLite: rollback, reservation, append, idempotent retry, multi-row remove/replace, geometry identity restore, durable reopen, Clear stale/rebuild, 64 randomized exact edit comparisons, >256-group edit overflow + canonical recovery, selected document preserved
+=== edit-final-asan.log ===
+PASS complete viewport: packets=4152 groups=68 metadata selections=4 exact oracle; once-per-stroke verification; empty/single, late cancellation and callback fault, stale revision, retry
+PASS aggregate 8 MiB vertex ceiling: late-page rejection and targeted recovery
+PASS continuation limits: 140 one-packet groups, 16,385-packet overflow, invalid window and targeted recovery
+PASS derived edit bridge: append/remove/replace, abort, no full source walk/rebuild, durable reopen fingerprint, missing neighbor rejects and canonical recovery
+PASS JNI catalog: cold/reopen, exact ordered legacy coefficients, bounded warm direct seeking, long targeted stroke, overflow, revision/UUID/thread/stale token, cancellation and corrupt/extra/short chunk, callback exception; packets=242 warm counters=[1, 2, 2, 4, 8354, 8404, 86016, 1048832]

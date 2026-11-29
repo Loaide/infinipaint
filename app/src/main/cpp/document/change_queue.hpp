@@ -30,6 +30,10 @@ public:
     // Enable ONLY around the admitted stroke's commit, not an unrelated edit.
     void committingStroke(bool value) noexcept { committing_=value; }
     Status prepare(const Document&,std::span<const Touched>) override;
+    // Paged edit owner supplies only changed payloads (Writer repairs links).
+    // Root and rows have already been validated in its pinned transaction.
+    Status preparePaged(const Uuid&,Revision,Id head,Id tail,size_t count,
+                        std::span<const ChangedRow>,bool appendReservation=false);
     auto front() const noexcept { return count_?queue_[head_]:nullptr; }
     bool acknowledge(const std::shared_ptr<const ChangeSet>& token) noexcept;
     size_t bytes() const noexcept {return charged_+reservation_;}

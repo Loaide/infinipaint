@@ -1,0 +1,140 @@
+All named outputs below are from this session. The combined six-suite run timed out before spatial emitted output; spatial, span_store and verified_source subsequently completed independently.
+
+=== continuation-first.log ===
+PASS JNI catalog: cold/reopen, exact ordered legacy coefficients, bounded warm direct seeking, long targeted stroke, overflow, revision/UUID/thread/stale token, cancellation and corrupt/extra/short chunk, callback exception; packets=242 warm counters=[1, 2, 2, 4, 8344, 8394, 86016, 1048768]
+
+=== continuation-test1.log ===
+PASS complete viewport: packets=4147 groups=67 metadata selections=11 exact oracle; empty/single, late cancellation and callback fault, stale revision, retry
+PASS JNI catalog: cold/reopen, exact ordered legacy coefficients, bounded warm direct seeking, long targeted stroke, overflow, revision/UUID/thread/stale token, cancellation and corrupt/extra/short chunk, callback exception; packets=242 warm counters=[1, 2, 2, 4, 8344, 8394, 86016, 1048768]
+
+=== continuation-test2.log ===
+PASS complete viewport: packets=4147 groups=67 metadata selections=11 exact oracle; empty/single, late cancellation and callback fault, stale revision, retry
+PASS continuation limits: 140 one-packet groups, 16,385-packet overflow, invalid window and targeted recovery
+PASS JNI catalog: cold/reopen, exact ordered legacy coefficients, bounded warm direct seeking, long targeted stroke, overflow, revision/UUID/thread/stale token, cancellation and corrupt/extra/short chunk, callback exception; packets=242 warm counters=[1, 2, 2, 4, 8344, 8394, 86016, 1048768]
+
+=== continuation-test3.log ===
+PASS complete viewport: packets=4152 groups=68 metadata selections=4 exact oracle; once-per-stroke verification; empty/single, late cancellation and callback fault, stale revision, retry
+PASS continuation limits: 140 one-packet groups, 16,385-packet overflow, invalid window and targeted recovery
+PASS JNI catalog: cold/reopen, exact ordered legacy coefficients, bounded warm direct seeking, long targeted stroke, overflow, revision/UUID/thread/stale token, cancellation and corrupt/extra/short chunk, callback exception; packets=242 warm counters=[1, 2, 2, 4, 8354, 8404, 86016, 1048832]
+
+=== continuation-test4.log ===
+PASS complete viewport: packets=4152 groups=68 metadata selections=4 exact oracle; once-per-stroke verification; empty/single, late cancellation and callback fault, stale revision, retry
+PASS aggregate 8 MiB vertex ceiling: late-page rejection and targeted recovery
+PASS continuation limits: 140 one-packet groups, 16,385-packet overflow, invalid window and targeted recovery
+PASS JNI catalog: cold/reopen, exact ordered legacy coefficients, bounded warm direct seeking, long targeted stroke, overflow, revision/UUID/thread/stale token, cancellation and corrupt/extra/short chunk, callback exception; packets=242 warm counters=[1, 2, 2, 4, 8354, 8404, 86016, 1048832]
+
+=== continuation-pixels-final.log ===
+GL_VERSION=OpenGL ES 2.0 Mesa 25.0.7-2 GL_RENDERER=llvmpipe (LLVM 19.1.7, 256 bits)
+verified context coverage path: max_blend=1
+mode=0 live width_px=1.83/2.96/4.06/5.22
+mode=0 completed width_px=1.83/2.96/4.06/5.22
+mode=0 pen_up changed_pixels=0 sum_max_rgb_delta=0
+mode=2 live width_px=1.84/2.97/4.07/5.25
+mode=2 completed width_px=1.84/2.97/4.07/5.25
+mode=2 pen_up changed_pixels=0 sum_max_rgb_delta=0
+composite order probe red: thick_only=51 thick_last=51 thin_last=85
+equivalent path max RGB delta=0/255
+equivalent path max RGB delta=0/255
+equivalent path max RGB delta=0/255
+equivalent path max RGB delta=0/255
+PASS: 300-sample live paged prefix and sealed four-mode context parity
+PASS: v1 codec and reconstruction vertex bytes + 4-mode RGBA parity
+PASS: 4097-sample canonical chunk boundary, exact vertex bytes, 48 four-mode RGBA comparisons after context recreation
+PASS: 96 exact refined RGBA frames, actual span rows=170 skipped_vertices=2419380 builds=2 queries=15
+PASS: production localized compaction after 257 moved records, exact viewport RGBA and visible witness, zero rebuilds
+PASS spatial RGBA fixture: 171 extra exact comparisons, multi-page crossings, alpha, zoom, motion, context, disk fault, epoch, overlay and counted middle-splice undo/redo
+PASS: 96 exact nonresident JNI-batch RGBA comparisons, translucent order, 4097 samples, context recreation, multi-page digest/ordinal, stale/truncated/late packet rejection
+PASS: production GLES2 shader, pressure dots/taper, pen-up, and completed order
+PASS: 431 matched-plan versus exact-fallback RGBA frames
+Warning: extension 'GL_EXT_blend_minmax' cannot be disabled
+GL_VERSION=OpenGL ES 2.0 Mesa 25.0.7-2 GL_RENDERER=llvmpipe (LLVM 19.1.7, 256 bits)
+verified context coverage path: max_blend=0
+mode=0 live width_px=1.88/3.00/4.00/5.25
+mode=0 completed width_px=1.88/3.00/4.00/5.25
+mode=0 pen_up changed_pixels=0 sum_max_rgb_delta=0
+mode=2 live width_px=1.88/3.00/4.12/5.25
+mode=2 completed width_px=1.88/3.00/4.12/5.25
+mode=2 pen_up changed_pixels=0 sum_max_rgb_delta=0
+composite order probe red: thick_only=51 thick_last=51 thin_last=85
+equivalent path max RGB delta=0/255
+equivalent path max RGB delta=0/255
+equivalent path max RGB delta=0/255
+equivalent path max RGB delta=0/255
+diagonal taper fallback vs MAX max RGB delta=8/255
+PASS: 300-sample live paged prefix and sealed four-mode context parity
+PASS: v1 codec and reconstruction vertex bytes + 4-mode RGBA parity
+PASS: 4097-sample canonical chunk boundary, exact vertex bytes, 48 four-mode RGBA comparisons after context recreation
+PASS: 96 exact refined RGBA frames, actual span rows=170 skipped_vertices=2419380 builds=2 queries=15
+PASS: production localized compaction after 257 moved records, exact viewport RGBA and visible witness, zero rebuilds
+PASS spatial RGBA fixture: 171 extra exact comparisons, multi-page crossings, alpha, zoom, motion, context, disk fault, epoch, overlay and counted middle-splice undo/redo
+PASS: 96 exact nonresident JNI-batch RGBA comparisons, translucent order, 4097 samples, context recreation, multi-page digest/ordinal, stale/truncated/late packet rejection
+PASS: production GLES2 shader, pressure dots/taper, pen-up, and completed order
+PASS: 431 matched-plan versus exact-fallback RGBA frames
+
+=== continuation-asan.log ===
+PASS complete viewport: packets=4152 groups=68 metadata selections=4 exact oracle; once-per-stroke verification; empty/single, late cancellation and callback fault, stale revision, retry
+PASS aggregate 8 MiB vertex ceiling: late-page rejection and targeted recovery
+PASS continuation limits: 140 one-packet groups, 16,385-packet overflow, invalid window and targeted recovery
+PASS JNI catalog: cold/reopen, exact ordered legacy coefficients, bounded warm direct seeking, long targeted stroke, overflow, revision/UUID/thread/stale token, cancellation and corrupt/extra/short chunk, callback exception; packets=242 warm counters=[1, 2, 2, 4, 8354, 8404, 86016, 1048832]
+
+=== canonical_stream.log (strict final) ===
+PASS seed=13792 strokes=30 raw=19415 exact_chords=111865 exact_curve_evaluations=244579 bounds=342944 packets=5892
+PASS failure cases: invalid input, cancellation/poison, terminal rejection, allocation, malformed/truncated/excess samples, range limits, bad version, dot and end sentinel
+PASS allocation-disabled samples=1000000 moving=0 spans=0 emissions=1 replay_ms=39.452 state=512 range_state=94496 range_max_result=21100
+PASS allocation-disabled samples=100000 moving=1 spans=99999 emissions=299998 replay_ms=29.672 state=512 range_state=94496 range_max_result=21100
+PASS real JNI range: partition parity, exact overlapping packet, terminal, stale/busy tokens, extent checks, partial finish, 100 discard cycles, zero active leases: [108, 108, 668, 890892, 7, 64224, 7220197, 129065, 0, 94496, 262144, 64]
+
+=== counted_order.log (strict final) ===
+seed=13792 ops=3000 checks=15549 splits=35 merges=35 borrows=357 reused=32 peak_disk=245760
+seed=13792 multi_gap_batches=600 exact_oracle=600 incremental=600 classification_reject=0 compactions=10
+PASS cascading split/merge at N=16384, exact all-page audit
+PASS cascading split/merge at N=65536, exact all-page audit
+PASS 160 forced split/merge cycles; disk plateau=114688 bytes
+PASS borrow path
+PASS N=256 9 partial-write sites in split, fail closed then exact rebuild
+PASS N=256 8 partial-write sites in merge, fail closed then exact rebuild
+PASS N=8192 38 partial-write sites in split, fail closed then exact rebuild
+PASS N=8192 38 partial-write sites in merge, fail closed then exact rebuild
+PASS exact disk-capacity failure during split
+PASS multi-gap splices, invalid deltas, empty transition, geometry-only edit, CRC32C and sequence corruption
+PASS semantic parent-count and separator faults, full-page CRC oracle
+N=1000 middle_splices=200 rebuilds=0 splice_p50_us=32.920 p95_us=47.452 max_us=86.641 writes_p50=3 writes_p95=3 writes_max=3 post_insert_query_p50_us=11.478 p95_us=14.742 max_us=89.866 disk_peak=507904
+N=10000 middle_splices=200 rebuilds=0 splice_p50_us=42.054 p95_us=72.359 max_us=534.807 writes_p50=3 writes_p95=3 writes_max=3 post_insert_query_p50_us=9.434 p95_us=18.007 max_us=838.414 disk_peak=4620288
+N=100000 middle_splices=200 rebuilds=0 splice_p50_us=112.890 p95_us=1500.152 max_us=2697.977 writes_p50=8 writes_p95=72 writes_max=137 post_insert_query_p50_us=60.882 p95_us=83.886 max_us=2468.010 disk_peak=46776320
+
+=== durable_generation.log (strict final) ===
+PASS seeds=16 edits=4320 ordered_queries=576 durable reopens=160
+PASS 4 identity mismatches, 12 write/commit faults, 20 cancellation positions, stale same revision, process death rollback, CRC and semantic bound corruption, missing page
+N=1000 logical_bytes=573440 sqlite_bytes=606208 observed_peak_files=606208 build_ms=2.720 audit_reopen_ms=0.936 local_commit_ms=9.165 local_page_writes=10
+N=10000 logical_bytes=4702208 sqlite_bytes=4861952 observed_peak_files=4861952 build_ms=14.316 audit_reopen_ms=13.431 local_commit_ms=15.276 local_page_writes=12
+N=100000 logical_bytes=45514752 sqlite_bytes=46952448 observed_peak_files=46952448 build_ms=129.977 audit_reopen_ms=189.122 local_commit_ms=34.672 local_page_writes=12
+
+=== span_store.log (strict final) ===
+PASS seeds=24 query_oracles=2880 exact_packets=137746 direct_pages=4730 builds=24 hits=24 peak_disk=21151744
+PASS dirty/reopen promotion, stale revision, CRC root/leaf, truncation, real partial write, 40 cancelled builds, capacity and recovery
+PASS five source-key mismatches, four invalid range extents, strict quota eviction and reopened ownership
+scale samples=1000 disk=294912 build_ms=2.246 direct128_p50_us=59.009 p95_us=92.310 max_pages=4
+scale samples=10000 disk=2654208 build_ms=12.232 direct128_p50_us=62.824 p95_us=80.982 max_pages=5
+scale samples=100000 disk=26050560 build_ms=111.482 direct128_p50_us=66.701 p95_us=80.992 max_pages=5
+
+=== spatial.log (strict final) ===
+seed=13792 edits=1200 ordered_oracle=3634 fast=1200 rebuilds=1 compactions=7 peak_disk=835584 peak_dynamic=59376
+PASS 10 allocation failure points and real partial-write fault
+PASS fault injection, cancellation, capacity, overlay compaction, incomplete delta
+PASS compaction 3 injected writes, 24 cancellation positions, paired-generation recovery
+PASS all 78 dirty-eviction/final-flush write failure sites
+PASS dense compaction 8192-page visit ceiling, no partial roots
+PASS dense 65,537 overlaps: strict overflow and complete ordered control
+N=1000 k=256 build_ms=0.779 first_query_us=93.531 p50_us=5.438 p95_us=5.498 max_us=93.531 spatial_pages/query=5.00 bounds/query=272.00 reads/query=0.020 rank_lookups/query=256.00 disk=507904 dynamic_peak=64512
+N=10000 k=256 build_ms=8.240 first_query_us=906.056 p50_us=5.898 p95_us=5.949 max_us=906.056 spatial_pages/query=6.00 bounds/query=323.00 reads/query=0.350 rank_lookups/query=256.00 disk=4620288 dynamic_peak=645024
+N=100000 k=256 build_ms=97.066 first_query_us=2908.304 p50_us=5.849 p95_us=5.899 max_us=2908.304 spatial_pages/query=6.00 bounds/query=345.00 reads/query=0.993 rank_lookups/query=256.00 disk=45432832 dynamic_peak=6450016
+localized N=1000 cycles=8 rows/cycle=256 rebuilds=0 median_ms=8.014 max_ms=10.733 median_visits=1551 max_visits=1656 median_writes=11 max_writes=11 peak_disk=573440
+localized N=10000 cycles=8 rows/cycle=256 rebuilds=0 median_ms=11.504 max_ms=12.201 median_visits=2644 max_visits=2644 median_writes=10 max_writes=12 peak_disk=4702208
+localized N=100000 cycles=8 rows/cycle=256 rebuilds=0 median_ms=11.450 max_ms=11.622 median_visits=2644 max_visits=2644 median_writes=10 max_writes=12 peak_disk=45514752
+
+=== verified_source.log (strict final) ===
+PASS seeds=64 ranges=6400 exact_packets=392936 exact_vertices=2577432 peak_disk=46678016
+PASS identity/extent, 40 cancelled range reads, late leaf corruption, short/excess/late-corrupt source, digest/header/mesh mismatches, 40 cancelled builds, recovery
+PASS generated samples=100000 (no raw history or mesh), disk=26050560 build_ms=199.586 direct128_us=83.747 pages=5
+PASS SQLite canonical fixture strokes=12 groups=782 exact_packets=49635 exact_vertices=338340 viewport_queries=200 stale_revision/missing_chunk rejected
+

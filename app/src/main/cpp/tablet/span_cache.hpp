@@ -1,5 +1,5 @@
 #pragma once
-#include "tablet/span_store.hpp"
+#include "tablet/v1_span_vertices.hpp"
 namespace engine::tablet::spans {
 // Fixed-size, worker-owned derived cache. Only named durable entries survive
 // startup; dirty entries are distinct and never trusted as durable. One
@@ -8,7 +8,7 @@ class Cache {
     static constexpr size_t slots=256;
     struct Slot {uint64_t bytes=0,age=0;bool durable=false;};
     Stats& stats_;uint64_t limit_,used_=0,clock_=0,staging_=0;
-    int dir_=-1;bool temporary_=false;std::array<char,4096> path_{};
+    int dir_=-1;bool temporary_=false,ephemeral_=false;std::array<char,4096> path_{};
     std::array<Slot,slots> entries_{};
     static constexpr const char* stageName="building.tmp";
     static auto name(size_t i,bool durable){std::array<char,24> b{};std::snprintf(b.data(),b.size(),"%s-%03zu.ipv",durable?"saved":"live",i);return b;}
@@ -22,7 +22,7 @@ public:
     struct Ready {File file;Manifest manifest;size_t slot=0;};
     explicit Cache(Stats& stats,uint64_t limit=diskCeiling):stats_(stats),limit_(std::min(limit,diskCeiling)){}
     ~Cache(){close();}Cache(const Cache&)=delete;Cache&operator=(const Cache&)=delete;
-    bool init(const char* root,bool temporary=false)noexcept{
+    bool init(const char* root,bool temporary=false,bool resetSaved=false)noexcept{
         if(dir_>=0)return true;
         try{
             if(!root||!*root)throw Failure::Io;
@@ -30,8 +30,8 @@ public:
             if(temporary){if(!::mkdtemp(path_.data()))throw Failure::Io;temporary_=true;}
             else if(::mkdir(path_.data(),0700)&&errno!=EEXIST)throw Failure::Io;
             dir_=::open(path_.data(),O_RDONLY|O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC);if(dir_<0)throw Failure::Io;
-            unlinkName(stageName);entries_.fill({});used_=staging_=0;
-            for(size_t i=0;i<slots;++i){unlinkName(name(i,false).data());const auto file=name(i,true);struct stat st{};
+            ephemeral_=resetSaved;unlinkName(stageName);entries_.fill({});used_=staging_=0;
+            for(size_t i=0;i<slots;++i){unlinkName(name(i,false).data());const auto file=name(i,true);if(resetSaved){unlinkName(file.data());continue;}struct stat st{};
                 if(::fstatat(dir_,file.data(),&st,AT_SYMLINK_NOFOLLOW)){if(errno==ENOENT)continue;throw Failure::Io;}
                 if(!S_ISREG(st.st_mode)||st.st_size<off_t(pageBytes*2)||uint64_t(st.st_size)>limit_||st.st_size%pageBytes){unlinkName(file.data());continue;}
                 const auto size=uint64_t(st.st_size);if(used_>limit_-size){unlinkName(file.data());++stats_.evictions;continue;}
@@ -41,9 +41,9 @@ public:
         }catch(const Failure& f){note(stats_,f);close();return false;}
     }
     void close()noexcept{
-        if(dir_>=0){abandon();for(size_t i=0;i<slots;++i)if(entries_[i].bytes&&(!entries_[i].durable||temporary_)){auto n=name(i,entries_[i].durable);(void)::unlinkat(dir_,n.data(),0);}::close(dir_);dir_=-1;}
+        if(dir_>=0){abandon();for(size_t i=0;i<slots;++i)if(entries_[i].bytes&&(!entries_[i].durable||temporary_||ephemeral_)){auto n=name(i,entries_[i].durable);(void)::unlinkat(dir_,n.data(),0);}::close(dir_);dir_=-1;}
         if(temporary_){(void)::rmdir(path_.data());temporary_=false;}
-        entries_.fill({});used_=staging_=0;usage();
+        ephemeral_=false;entries_.fill({});used_=staging_=0;usage();
     }
     static size_t slotFor(const Key& key)noexcept {uint64_t h=uint64_t(key.id)*11400714819323198485ull+uint64_t(key.geometry);for(auto b:key.doc)h=(h^b)*1099511628211ull;for(auto b:key.digest)h=(h^b)*1099511628211ull;return size_t((h^(h>>32))%slots);}
     bool ready()const noexcept{return dir_>=0;}
@@ -60,7 +60,7 @@ public:
             e.age=++clock_;++stats_.hits;return Ready{std::move(f),m,i};
         }catch(const Failure& f){note(stats_,f);++stats_.misses;try{erase(i,false);}catch(const Failure& x){note(stats_,x);}return {};}
     }
-    template<class Stop,class Match> std::optional<Ready> create(const Key& key,document::Revision durable,const document::Ink& ink,double dx,double dy,uint32_t vertices,Stop& stop,Match& match){
+    template<class Stop,class Build> std::optional<Ready> createEntry(const Key& key,document::Revision durable,Stop& stop,Build& buildEntry){
         if(dir_<0)return {};
         const auto start=Clock::now();const auto i=slotFor(key);bool committed=false;
         try{
@@ -69,7 +69,7 @@ public:
             constexpr uint64_t keepFree=32ull<<20;const uint64_t available=uint64_t(v.f_bavail)>UINT64_MAX/v.f_frsize?UINT64_MAX:uint64_t(v.f_bavail)*v.f_frsize;
             auto admit=[&](uint64_t bytes){if(available<keepFree||bytes>available-keepFree)throw Failure::Capacity;reserve(bytes,i);};
             File f(::openat(dir_,stageName,O_RDWR|O_CREAT|O_EXCL|O_CLOEXEC|O_NOFOLLOW,0600));if(!f)throw Failure::Io;
-            auto m=build(f,key,durable,ink,dx,dy,vertices,stats_,stop,match,admit);
+            auto m=buildEntry(f,admit);
             stopped(stop());demand(f.size()==staging_&&staging_==uint64_t(m.pages)*pageBytes);
             if(durable)f.sync();
             stopped(stop());
@@ -83,6 +83,30 @@ public:
         catch(...){++stats_.buildFailures;++stats_.invalid;}
         if(committed){try{erase(i,false);}catch(const Failure& f){note(stats_,f);}}
         abandon();const auto ns=elapsed(start);stats_.buildNs+=ns;peak(stats_.buildMaxNs,ns);return {};
+    }
+    template<class Stop,class Match> std::optional<Ready> create(const Key& key,document::Revision durable,const document::Ink& ink,double dx,double dy,uint32_t vertices,Stop& stop,Match& match){
+        auto builder=[&](File& f,auto& admit){return build(f,key,durable,ink,dx,dy,vertices,stats_,stop,match,admit);};
+        return createEntry(key,durable,stop,builder);
+    }
+    template<class Stop,class Read> std::optional<Ready> createVerified(const VerifiedSource& source,Stop& stop,Read& read){
+        if(!source.valid()){++stats_.invalid;return {};}
+        auto builder=[&](File& f,auto& admit){return buildVerified(f,source,stats_,stop,admit,read);};
+        return createEntry(source.key,source.durable,stop,builder);
+    }
+    // The caller owns verified canonical metadata. A caller-supplied mesh
+    // digest is optional; if supplied it must match the derived digest.
+    std::optional<Ready> lookupVerified(const VerifiedSource& source){
+        if(dir_<0||!source.valid())return {};
+        const auto i=slotFor(source.key);auto& e=entries_[i];if(!e.bytes){++stats_.misses;return {};}
+        try{
+            const auto filename=name(i,e.durable);File f(::openat(dir_,filename.data(),O_RDONLY|O_CLOEXEC|O_NOFOLLOW));if(!f)throw Failure::Io;
+            auto m=readManifest(read(f,0,stats_));
+            const auto& k=source.key;
+            if(m.key.doc!=k.doc||m.key.id!=k.id||m.key.geometry!=k.geometry||m.key.digest!=k.digest||
+                (k.mesh!=Digest{}&&m.key.mesh!=k.mesh)||m.durable>source.durable||m.canonical!=source.header||m.samples!=source.samples){++stats_.misses;return {};}
+            demand(bool(m.durable)==e.durable&&f.size()==e.bytes&&e.bytes==uint64_t(m.pages)*pageBytes);
+            e.age=++clock_;++stats_.hits;return Ready{std::move(f),m,i};
+        }catch(const Failure& f){note(stats_,f);++stats_.misses;try{erase(i,false);}catch(const Failure& x){note(stats_,x);}return {};}
     }
     // Promotion is optional. It is allowed only after the actual source
     // acknowledgement and with the same fully validated source/mesh identity.

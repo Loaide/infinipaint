@@ -113,9 +113,46 @@ inline void write(File& f,uint32_t id,Page& p,Stats& s){f.transfer(p,id,true);++
 // Match is called for each actual chord; it may strengthen the bounds using
 // the exact resident v1 descriptor and must reject any geometry mismatch.
 // The build's entire result is discarded on cancellation or sink failure.
-template<class Stop,class Match,class Admit> Manifest build(File& f,const Key& key,document::Revision durable,const document::Ink& ink,double dx,double dy,uint32_t vertexCount,Stats& stats,Stop& stop,Match& match,Admit& admit){
-    Manifest m{};m.key=key;m.durable=durable;m.samples=uint32_t(ink.samples.size());demand(ink.valid()&&document::wire::header(ink.brush,dx,dy,m.canonical));
-    auto stream=document::CanonicalStream::create(ink.brush);demand(bool(stream));
+// Read returns bytes copied into the fixed buffer (zero only at EOF).
+// Caller owns a revision-pinned canonical snapshot. The digest is verified
+// independently; derived data cannot validate the underlying document.
+struct VerifiedSource {
+    Key key{};
+    document::wire::Header header{};
+    uint32_t samples=0;
+    document::Revision durable=0;
+    bool valid() const noexcept {
+        document::Brush brush;double dx=0,dy=0;
+        return key.id>0&&key.geometry>0&&durable>=0&&(!durable||durable>=key.geometry)&&
+            samples>0&&samples<=1000000&&document::wire::readHeader(header,brush,dx,dy);
+    }
+};
+// Decode and hash the exact canonical wire stream with fixed scratch. The
+// sink is provisional until successful return, including final digest/EOF.
+template<class Stop,class Read> void replayVerified(const VerifiedSource& source,Stats& stats,Stop& stop,Read& next,void* context,document::CanonicalStream::Emit emit){
+    demand(source.valid()&&emit);
+    document::Brush brush;double dx=0,dy=0;demand(document::wire::readHeader(source.header,brush,dx,dy));
+    auto stream=document::CanonicalStream::create(brush);demand(bool(stream));
+    std::array<uint8_t,64*document::wire::sampleBytes> bytes{};
+    std::array<input::RawInputPoint,64> decoded{};
+    document::SourceDigest digest;digest.update(source.header);
+    auto& decoder=stream.value();double previous=-1;uint32_t consumed=0;
+    while(consumed<source.samples){
+        stopped(stop());const auto n=next(std::span(bytes));
+        demand(n>0&&n<=bytes.size()&&n%document::wire::sampleBytes==0);
+        const auto count=n/document::wire::sampleBytes;demand(count<=source.samples-consumed);
+        auto payload=std::span(bytes).first(n);auto points=std::span(decoded).first(count);
+        demand(document::wire::readSamples(payload,previous,points));previous=points.back().timestamp;
+        digest.update(payload);stats.hashSamples+=count;
+        demand(decoder.append(points,context,emit));stats.rawSamples+=count;consumed+=uint32_t(count);
+    }
+    stopped(stop());demand(next(std::span(bytes))==0&&digest.finish()==source.key.digest);
+    demand(decoder.finish(context,emit));stopped(stop());
+}
+template<class Stop,class Match,class Admit,class Read,class Finish> Manifest buildChunks(File& f,const VerifiedSource& source,uint32_t vertexCount,Stats& stats,Stop& stop,Match& match,Admit& admit,Read& next,Finish& finish){
+    demand(source.valid());
+    Manifest m{};m.key=source.key;m.durable=source.durable;m.samples=source.samples;m.canonical=source.header;
+    document::Brush brush;double dx=0,dy=0;demand(document::wire::readHeader(m.canonical,brush,dx,dy));
     // Page zero is reserved but not a valid manifest until all pages exist.
     Page zero{};admit(pageBytes);write(f,0,zero,stats);m.pages=1;
     struct Sink {
@@ -130,8 +167,10 @@ template<class Stop,class Match,class Admit> Manifest build(File& f,const Key& k
             putPacket(self.data.data()+headerBytes+self.d.count*packetBytes,a);++self.d.count;self.d.vertices+=a.vertices.count;++self.ordinal;if(self.d.count==capacity)self.flush();return true;
         }
     } sink{f,stats,stop,match,admit,m,dx,dy};
-    auto points=std::span(ink.samples);auto& decoder=stream.value();while(!points.empty()){stopped(stop());auto n=std::min<size_t>(points.size(),64);if(!decoder.append(points.first(n),&sink,Sink::emit)){if(sink.mismatch)++stats.incompatible;throw Failure::Invalid;}stats.rawSamples+=n;points=points.subspan(n);}
-    if(!decoder.finish(&sink,Sink::emit)){if(sink.mismatch)++stats.incompatible;throw Failure::Invalid;}sink.flush();demand(sink.vertex==vertexCount&&sink.ordinal&&m.pages>1);
+    try{replayVerified(source,stats,stop,next,&sink,Sink::emit);}
+    catch(...){if(sink.mismatch)++stats.incompatible;throw;}
+    sink.flush();demand((!vertexCount||sink.vertex==vertexCount)&&sink.ordinal&&m.pages>1);
+    finish(m); // derived descriptor identity, before any manifest publication
     // Bottom-up packed interval hierarchy: one bounded page buffer, no
     // descriptor vector proportional to stroke length. Spatial union of
     // consecutive intervals; direct ordinal seeks use the same hierarchy.
@@ -140,7 +179,20 @@ template<class Stop,class Match,class Admit> Manifest build(File& f,const Key& k
         for(;n<capacity&&i<end;++n,++i){stopped(stop());auto p=read(f,i,stats);auto child=pageDesc(p,i);if(!n)parent=child;else parent=combine(parent,child);putDesc(out.data()+headerBytes+4+n*descriptorBytes,child);}
         Writer{out.data()+headerBytes}.put(n);++parent.level;parent.page=m.pages;setPageHeader(out,parent);admit(uint64_t(m.pages+1)*pageBytes);write(f,m.pages++,out,stats);
     }begin=next;end=m.pages;}
-    m.root=pageDesc(read(f,begin,stats),begin);demand(m.root.count==sink.ordinal&&m.root.vertices==vertexCount);stopped(stop());auto h=manifestPage(m);write(f,0,h,stats);return m;
+    m.root=pageDesc(read(f,begin,stats),begin);demand(m.root.count==sink.ordinal&&m.root.vertices==sink.vertex);stopped(stop());auto h=manifestPage(m);write(f,0,h,stats);return m;
+}
+template<class Stop,class Match,class Admit> Manifest build(File& f,const Key& key,document::Revision durable,const document::Ink& ink,double dx,double dy,uint32_t vertexCount,Stats& stats,Stop& stop,Match& match,Admit& admit){
+    VerifiedSource source{key,{},uint32_t(ink.samples.size()),durable};
+    demand(ink.valid()&&vertexCount&&document::wire::header(ink.brush,dx,dy,source.header));
+    auto points=std::span(ink.samples);
+    auto next=[&](std::span<uint8_t> bytes){
+        if(points.empty())return size_t(0);
+        const auto n=std::min(points.size(),bytes.size()/document::wire::sampleBytes);
+        const auto count=n*document::wire::sampleBytes;
+        demand(document::wire::samples(points.first(n),bytes.first(count)));points=points.subspan(n);return count;
+    };
+    auto finish=[](Manifest&){};
+    return buildChunks(f,source,vertexCount,stats,stop,match,admit,next,finish);
 }
 inline Manifest open(File& f,const Key& key,document::Revision durable,uint32_t vertices,Stats& s){auto m=readManifest(read(f,0,s));demand(m.key==key&&m.root.vertices==vertices&&m.durable<=durable&&f.size()==uint64_t(m.pages)*pageBytes);return m;}
 struct QueryWork {uint32_t pages=0,tested=0,hits=0;};
@@ -155,4 +207,14 @@ template<class Stop,class Emit> void visit(File& f,const Desc& d,spatial::Window
 }
 template<class Stop,class Emit> QueryWork query(File& f,const Manifest& m,spatial::Window w,uint32_t limit,Stats& stats,Stop& stop,Emit& emit){demand(w.valid());QueryWork work{};visit(f,m.root,&w,0,0,stats,work,limit,stop,emit,m.root.count);return work;}
 template<class Stop,class Emit> QueryWork direct(File& f,const Manifest& m,uint32_t first,uint32_t count,Stats& stats,Stop& stop,Emit& emit){demand(count&&count<=128&&first<=m.root.count&&count<=m.root.count-first);QueryWork work{};visit(f,m.root,nullptr,first,first+count,stats,work,20,stop,emit,m.root.count);demand(work.hits==count);++stats.directReads;return work;}
+struct PacketRange {
+    std::array<Packet,128> packets{};
+    uint32_t count=0;
+};
+template<class Stop> QueryWork directAtomic(File& f,const Manifest& m,uint32_t first,uint32_t count,Stats& stats,Stop& stop,PacketRange& out){
+    PacketRange staged{};
+    auto emit=[&](const Packet& packet){demand(staged.count<staged.packets.size());staged.packets[staged.count++]=packet;};
+    auto work=direct(f,m,first,count,stats,stop,emit);stopped(stop());out=staged;return work;
+}
+
 }
