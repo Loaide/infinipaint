@@ -19,6 +19,8 @@ extern "C" void ipTestViewportClose();
 extern "C" int ipTestStageViewport(const uint8_t*,size_t,int64_t,double,double,double,uint64_t);
 extern "C" int ipTestAdvanceViewport(size_t,size_t*);
 extern "C" void ipTestCancelViewport();
+extern "C" void ipTestForceCompactReference(bool);
+extern "C" size_t ipTestViewportDrawCalls();
 extern "C" bool ipTestRenderPublishedViewport(uint64_t);
 extern "C" bool ipTestRenderViewportFor(uint64_t,int64_t,uint64_t,uint64_t,uint64_t,double,double,double);
 extern "C" bool ipTestMoveBatch(int64_t,int64_t,double);
@@ -563,6 +565,96 @@ void viewportBatchPixelOracle(Pbuffer& pbuffer){
     std::printf("PASS: %u exact contained-camera RGBA comparisons, %u coverage misses leave framebuffer unchanged\n",reused,misses);
     std::printf("PASS: %u exact nonresident JNI-batch RGBA comparisons, translucent order, 4097 samples, context recreation, multi-page digest/ordinal, stale/truncated/late packet rejection\n",checks);
 }
+void denseCompactPixelOracle() {
+    namespace sp=engine::tablet::spans;
+    namespace doc=engine::document;
+    constexpr int64_t rev=1;
+    constexpr double x=140,y=100,z=.35; // fit the Android fixture into this pbuffer
+    constexpr uint32_t denseCount=40000;
+    auto makeWire=[](uint32_t n,uint32_t version,bool overlap){
+        constexpr size_t stride=sp::groupBytes+sp::packetBytes;
+        std::vector<uint8_t> bytes(sp::batchHeader+n*stride);
+        sp::Writer w{bytes.data()};w.put(sp::batchMagic);w.put(version);w.put(n);w.put(n);w.put(rev);
+        for(uint32_t i=1;i<=n;++i){
+            const float x=overlap?173.125f+float(i%3)*.125f:160.f+float(i%211);
+            const float y=overlap?146.625f+float(i%5)*.125f:120.f+float(i%137);
+            doc::Brush brush;brush.radiusWorld=overlap?.9f+float(i%8)*.25f:1.9f;
+            brush.rgba={float(i%7)/6.f,float(i%11)/10.f,float(i%13)/12.f,
+                overlap?float(i%23)/24.f:.25f};
+            doc::wire::Header header{};
+            check(doc::wire::header(brush,0,0,header),"compact canonical brush");
+            const float r=brush.radiusWorld*(.35f+1.15f*.8f);
+            sp::Packet packet{};
+            packet.span={doc::ReplaySpan::Terminal,0,{},x,y,x,y,r,r,0,brush.radiusWorld};
+            if(overlap&&i%3==0){
+                packet.span.kind=doc::ReplaySpan::Curve;
+                packet.span.curve.origin={x,y};packet.span.curve.b={2.75,-1.25};
+                packet.span.curve.departure=packet.span.curve.peak=.3f;packet.span.curve.arrival=.95f;
+            }
+            packet.vertices={0,6};sp::V1Chord chord{};sp::SpanBounds analytic{};
+            uint32_t count=0;
+            check(packet.span.chords([&](float ax,float ay,float bx,float by,float a,float b){
+                ++count;return sp::chordVertices(ax,ay,bx,by,a,b,0,0,chord,packet.box);
+            })&&count==1&&doc::spanBounds(packet.span,0,0,analytic),"compact packet bounds");
+            packet.box=sp::join(packet.box,analytic);
+            w.put(int64_t(i));w.put(rev);w.put(rev);w.put(0u);w.put(1u);
+            for(auto value:{packet.box.minX,packet.box.minY})w.put(std::nextafter(float(value),-INFINITY));
+            for(auto value:{packet.box.maxX,packet.box.maxY})w.put(std::nextafter(float(value),INFINITY));
+            w.put(header);w.put(sp::Digest{});sp::putPacket(w.p,packet);w.p+=sp::packetBytes;
+        }
+        check(w.p==bytes.data()+bytes.size(),"compact wire extent");
+        return bytes;
+    };
+    auto pixels=[](){Frame f{};glReadPixels(0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,f.data());glCheck("compact RGBA");return f;};
+    auto exact=[](const Frame& a,const Frame& b){
+        size_t diffs=0;int maxDelta=0;size_t first=0;
+        for(size_t i=0;i<a.size();++i)if(a[i]!=b[i]){
+            if(!diffs)first=i;
+            ++diffs;maxDelta=std::max(maxDelta,rgbDelta(a[i],b[i]));
+        }
+        if(diffs)std::fprintf(stderr,"compact parity: %zu pixels, max RGB delta %d, first (%zu,%zu) actual=(%u,%u,%u,%u) ref=(%u,%u,%u,%u)\n",
+            diffs,maxDelta,first%width,first/width,unsigned(a[first][0]),unsigned(a[first][1]),unsigned(a[first][2]),unsigned(a[first][3]),
+            unsigned(b[first][0]),unsigned(b[first][1]),unsigned(b[first][2]),unsigned(b[first][3]));
+        check(!diffs,"ordered compact RGBA differs from reference");
+    };
+    auto open=[&](const std::vector<uint8_t>& wire,double panX,double panY,double zoom){
+        check(ipTestDrawViewport(wire.data(),wire.size(),rev,panX,panY,zoom),"upload compact pixel fixture");
+    };
+    ipTestViewportContext(7);
+    auto sparse=makeWire(1,3,true);
+    using Stage=sp::ViewportExchange::Stage;using Progress=sp::ViewportGpu::Progress;
+    check(ipTestStageViewport(sparse.data(),sparse.size(),rev,140,120,2,92)==int(Stage::Ready),"sparse compact decode");
+    size_t amount=0;
+    check(ipTestAdvanceViewport(sp::ViewportGpu::frameUploadBytes,&amount)==int(Progress::Committed)&&
+          amount==sizeof(sp::CompactChord)+6*sizeof(uint16_t),"sparse compact index tail");
+    check(ipTestRenderPublishedViewport(92),"sparse compact visible");
+    const auto sparseFrame=pixels();
+    sp::Writer{sparse.data()+sparse.size()-4}.put(12u);
+    check(ipTestStageViewport(sparse.data(),sparse.size(),rev,140,120,2,92)==int(Stage::Invalid)&&
+          ipTestRenderPublishedViewport(92)&&pixels()==sparseFrame,"multichord compact refusal protects prior publication");
+    constexpr uint32_t overlapCount=4103; // cross one 16-bit index window
+    auto overlap=makeWire(overlapCount,2,true);
+    open(overlap,140,120,2);const auto oracle=pixels();
+    sp::Writer{overlap.data()+4}.put(3u);
+    ipTestForceCompactReference(true);
+    open(overlap,140,120,2);exact(pixels(),oracle);
+    ipTestForceCompactReference(false);
+    check(ipTestRenderPublishedViewport(92)&&ipTestViewportDrawCalls()==(overlapCount+sp::compactPaletteSlots-1)/sp::compactPaletteSlots,"compact overlap ordered palette runs");
+    exact(pixels(),oracle);
+    auto dense=makeWire(denseCount,3,false);
+    ipTestForceCompactReference(true);open(dense,x,y,z);const auto denseOracle=pixels();
+    ipTestForceCompactReference(false);
+    const auto t0=std::chrono::steady_clock::now();
+    for(int i=0;i<120;++i){
+        size_t uploads=1;
+        check(ipTestAdvanceViewport(sp::ViewportGpu::frameUploadBytes,&uploads)==int(sp::ViewportGpu::Progress::Idle)&&!uploads,"warm compact frame uploads");
+        check(ipTestRenderPublishedViewport(92)&&ipTestViewportDrawCalls()==(denseCount+sp::compactPaletteSlots-1)/sp::compactPaletteSlots,"40K compact palette draws");
+        if(i==0||i==119)exact(pixels(),denseOracle);
+    }
+    std::printf("PASS: 40K compact coverage_mode=%d 120 warm frames, bounded palette indexed draws/frame, zero uploads, exact RGBA; wall %.1f ms\n",
+        observedMax,std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-t0).count());
+    ipTestViewportClose();
+}
 void compactedPixelOracle(const Pixel& background){
     using namespace engine::document;using namespace engine::tablet;
     if(!planTest)return;
@@ -742,6 +834,8 @@ int main() {
 #elif defined(IP_M04_COVERAGE)
     return coverageProbe();
 #endif
+#ifdef IP_REPLAY_TEST
+#endif
 
     const auto blank = render(raw);
     GLint program = 0, linked = GL_FALSE;
@@ -829,6 +923,7 @@ int main() {
     compactedPixelOracle(background);
     spatialPixelOracle(pbuffer,background);
     viewportBatchPixelOracle(pbuffer);
+    if(planTest) denseCompactPixelOracle();
 #endif
     clear();
     check(render(composite) == blank, "JNI clear left ink in the framebuffer");

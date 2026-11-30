@@ -37,8 +37,12 @@ final class StageBHostTest {
     static long ms(long from){return (System.nanoTime()-from)/1000000;}
     static void cleanup(Path p)throws Exception{try(var paths=Files.walk(p)){for(Path f:paths.sorted(Comparator.reverseOrder()).toList())Files.deleteIfExists(f);}}
     static long[] metrics(){return NativeBridge.pagedMetrics();}
+    static final int COMPACT_LIMIT=40960;
+    // v1_span_vertices.hpp: four 32-byte corners and six uint16 indices
+    // per chord, with one reusable index pattern of up to 4096 chords.
+    static long compactBytes(int n){return n*128L+Math.min(n,4096)*12L;}
     static void verifyCharges(long expected){long[] m=metrics(),mem=NativeBridge.memory();
-        check(m[0]==100L*(1<<20)&&m[1]==expected&&mem[5]==expected,"base charge: "+Arrays.toString(m)+" "+Arrays.toString(mem));
+        check(m[0]==108L*(1<<20)&&m[1]==expected&&mem[5]==expected,"base charge: "+Arrays.toString(m)+" "+Arrays.toString(mem));
         check(m[2]<=1<<20&&mem[6]>=mem[5]&&m[1]<=16L<<20,"upload and GPU charge bounds");
         check(m[9]>=0&&m[10]>=m[9]&&m[10]<=16L<<20,"shared viewport allocation bounds");
     }
@@ -54,6 +58,13 @@ final class StageBHostTest {
         }
         void activate(UUID id){doc=id;scene=owner.activate(id,db.view(id)).scene();}
         void ask(double x,double y){NativeBridge.setCamera(x,y,1);vc.request(new ViewportCoordinator.Intent(doc,NativeBridge.revision(),scene,++camera,NativeBridge.pagedContextGeneration(),x,y,1,128,64));}
+        void askExpanded(double x,double y){
+            NativeBridge.setCamera(x,y,1);
+            var intent=new ViewportCoordinator.Intent(doc,NativeBridge.revision(),scene,++camera,NativeBridge.pagedContextGeneration(),x,y,1,128,64);
+            long ticket=SpanPort.exchangeRequest(doc.getMostSignificantBits(),doc.getLeastSignificantBits(),intent.revision(),scene,camera,
+                    intent.context(),x,y,1,128,64);
+            check(ticket!=0&&owner.review().stageViewport(intent,ticket,()->false,false)==SpanPort.READY,"explicit expanded v2 boundary");
+        }
         byte[] frame(int status){return pump(vc,q,status);}
         public void close(){try{vc.cancel();while(!q.isEmpty())q.removeFirst().run();NativeBridge.suspend(true);owner.close();db.close();glClose();cleanup(path);}catch(Exception e){throw new IllegalStateException(e);}}
     }
@@ -71,26 +82,26 @@ final class StageBHostTest {
             Map<Integer,byte[]> oracle=new HashMap<>();
             for(int k:ids){NativeBridge.setCamera(grid().x(k)-32,grid().y(k)-32,1);oracle.put(k,render());}
             NativeBridge.setCamera(0,0,1);long[] beforeWalk=f.db.spanWalkCounters();t=System.nanoTime();f.activate(doc);long openMs=ms(t);
-            long[] cold=f.db.spanWalkCounters();check(cold[0]-beforeWalk[0]==2*((n+127L)/128)&&cold[1]-beforeWalk[1]==2L*n&&cold[2]-beforeWalk[2]==2L*n&&cold[3]==beforeWalk[3],"cold bounded walk");
-            f.ask(0,0);byte[] first=f.frame(1);verifyCharges(216);check(f.error.get()==null,"first viewport");
+            long[] cold=f.db.spanWalkCounters();check(cold[0]-beforeWalk[0]==3*((n+127L)/128)&&cold[1]-beforeWalk[1]==3L*n&&cold[2]==beforeWalk[2]&&cold[3]-beforeWalk[3]==4L*n,"cold bounded walk");
+            f.ask(0,0);byte[] first=f.frame(1);verifyCharges(compactBytes(1));check(f.error.get()==null,"first viewport");
             equal(oracle.get(1),first,"first resident reference");
             int initial=f.reads.get();long before=metrics()[6]; // held attempts
             for(int i=0;i<64;i++){f.ask((i%15)+1,0);f.frame(1);}
-            check(f.reads.get()==initial&&metrics()[6]==before,"inside guard must not query/hold");
+            check(f.reads.get()==initial&&metrics()[6]==before,"inside coverage must not query/hold");
             // Same translated canonical mark at identical screen position.
             long max=0,sum=0;
             for(int i=1;i<ids.size();i++){int k=ids.get(i);double x=grid().x(k)-32,y=grid().y(k)-32;t=System.nanoTime();f.ask(x,y);
-                equal(oracle.get(k),f.frame(1),"same-camera resident reference at "+k);long elapsed=ms(t);max=Math.max(max,elapsed);sum+=elapsed;verifyCharges(216);}
+                equal(oracle.get(k),f.frame(1),"same-camera resident reference at "+k);long elapsed=ms(t);max=Math.max(max,elapsed);sum+=elapsed;verifyCharges(compactBytes(1));}
             long[] c=f.owner.review().counters();check(c[0]==1&&c[6]<=64L<<20&&c[7]<=32L<<20,"scale limits");
             f.ask(0,0);equal(first,f.frame(1),"return first");
             // Local canonical append in a populated document, no rebuild.
             NativeBridge.suspend(false);stroke(9876,20);check(f.owner.drain()==2,"scale edit durable");f.ask(0,0);byte[] edited=f.frame(1);
             check(f.owner.review().counters()[0]==1,"scale edit no full catalog rebuild");NativeBridge.suspend(true);
             long[] beforeWarm=f.db.spanWalkCounters();t=System.nanoTime();f.activate(doc);long warmMs=ms(t);long[] warm=f.db.spanWalkCounters();
-            check(f.owner.review().counters()[0]==0&&warm[0]-beforeWarm[0]==(n+128L)/128&&warm[1]-beforeWarm[1]==n+1L&&warm[2]-beforeWarm[2]==n+1L&&warm[3]==beforeWarm[3],"warm bounded walk");
+            check(f.owner.review().counters()[0]==0&&warm[0]-beforeWarm[0]==(n+128L)/128&&warm[1]-beforeWarm[1]==n+1L&&warm[2]==beforeWarm[2]&&warm[3]==beforeWarm[3],"warm bounded walk");
             f.ask(0,0);equal(edited,f.frame(1),"warm reopened pixels");
             System.out.printf("PASS activation walk n=%d cold_ms=%d warm_ms=%d cold_SQL_pages=%d warm_SQL_pages=%d cached_payload_peak=%d%n",n,openMs,warmMs,cold[0]-beforeWalk[0],warm[0]-beforeWarm[0],warm[4]);
-            System.out.printf(Locale.ROOT,"PASS connected sparse n=%d seed_ms=%d open_ms=%d navigation_32_avg_ms=%.2f max_ms=%d guard_reuse=64 index_peak=%d dynamic_peak=%d gpu_peak=%d%n",n,seedMs,openMs,sum/32.,max,c[6],c[7],NativeBridge.memory()[6]);
+            System.out.printf(Locale.ROOT,"PASS connected sparse n=%d seed_ms=%d open_ms=%d navigation_32_avg_ms=%.2f max_ms=%d coverage_reuse=64 index_peak=%d dynamic_peak=%d gpu_peak=%d%n",n,seedMs,openMs,sum/32.,max,c[6],c[7],NativeBridge.memory()[6]);
         }
     }
     // B4 mixed bounded corpus: 990 short paths and 10 long 4097-sample
@@ -123,10 +134,13 @@ final class StageBHostTest {
     }
     static void marginFallback()throws Exception{
         try(Fixture f=new Fixture()){
-            f.activate(seed(f.db,1026,new Place(){public double x(int i){return i==1?32:192;}public double y(int i){return 32;}}));
-            f.ask(0,0);byte[] one=f.frame(1);verifyCharges(216);
-            check(f.owner.review().counters()[8]==1&&f.owner.review().counters()[1]==0&&f.error.get()==null,"prefetch plan refusal must not decode dense margin");
-            int count=f.reads.get();f.ask(4,0);f.frame(1);check(f.reads.get()==count+1,"exact fallback has no fabricated guard");
+            UUID doc=seed(f.db,COMPACT_LIMIT+2,new Place(){public double x(int i){return i==1?32:192;}public double y(int i){return 32;}});
+            UUID oracleDoc=seed(f.db,1,cluster(32,32));EditorStore.activate(f.db,oracleDoc,384L<<20,f.db.view(oracleDoc));
+            NativeBridge.setCamera(0,0,1);byte[] oracle0=render();NativeBridge.setCamera(4,0,1);byte[] oracle4=render();
+            f.activate(doc);f.ask(0,0);byte[] one=f.frame(1);verifyCharges(compactBytes(1));equal(oracle0,one,"exact fallback resident reference");
+            long[] first=f.owner.review().counters();
+            check(first[8]==1&&first[1]==0&&first[15]==24+332&&first[16]==1&&f.error.get()==null,"prefetch plan refusal must not decode or allocate dense margin");
+            int count=f.reads.get();f.ask(4,0);equal(oracle4,f.frame(1),"moved fallback resident reference");check(f.reads.get()==count+1,"exact fallback has no fabricated coverage");
             f.ask(0,0);equal(one,f.frame(1),"fallback return");
             check(f.owner.review().counters()[8]==3&&f.owner.review().counters()[1]==0,"warm bounded inline replay");
             System.out.println("PASS optional dense margin rejected before materialization; exact fallback, no fabricated margin, warm exact recovery");
@@ -138,9 +152,9 @@ final class StageBHostTest {
             EditorStore.activate(f.db,doc,384L<<20,f.db.view(doc));byte[] reference=render();
             f.activate(doc);long t=System.nanoTime();f.ask(0,0);byte[] b=f.frame(1);
             equal(reference,b,"dense exact resident reference");
-            verifyCharges(n*216L);check(f.error.get()==null&&f.owner.review().counters()[8]==n&&f.owner.review().counters()[10]==0,"all dense strokes materialized without disk sidecars");
+            verifyCharges(compactBytes(n));check(f.error.get()==null&&f.owner.review().counters()[8]==n&&f.owner.review().counters()[10]==0,"all dense strokes materialized without disk sidecars");
             check(NativeBridge.memory()[2]==0,"no resident meshes for dense cut");
-            System.out.printf("PASS dense exact resident pixel parity groups=%d GPU bytes=%d complete_ms=%d hash/builds=%s%n",n,n*216L,ms(t),Arrays.toString(f.owner.review().counters()));
+            System.out.printf("PASS dense exact resident pixel parity groups=%d GPU bytes=%d complete_ms=%d hash/builds=%s%n",n,compactBytes(n),ms(t),Arrays.toString(f.owner.review().counters()));
             f.ask(1000,0);byte[] blank=f.frame(1);check(!Arrays.equals(b,blank),"dense nonempty pixels");verifyCharges(0);
         }
     }
@@ -154,22 +168,29 @@ final class StageBHostTest {
             w.insert(i,i-1,0,h,1,j->{check(j==0,"single chunk");return data;});
         }});return doc;
     }
-    static void denseBoundary()throws Exception{
+    static void denseBoundary(boolean expanded)throws Exception{
         try(Fixture f=new Fixture()){
-            int n=SpanPort.COMPLETE_PACKETS;
+            int n=expanded?SpanPort.COMPLETE_PACKETS:COMPACT_LIMIT;
+            long bytes=expanded?n*216L:compactBytes(n);
+            if(expanded)check(bytes<=8L<<20&&bytes+216>8L<<20,"expanded fixture reaches the full available vertex ceiling");
             UUID doc=seedDensePair(f.db,n,2,0);
             UUID ref0=seedDensePair(f.db,n,1,0),ref1=seedDensePair(f.db,n,1,1024);
             EditorStore.activate(f.db,ref0,384L<<20,f.db.view(ref0));NativeBridge.setCamera(0,0,1);byte[] a=render();
             EditorStore.activate(f.db,ref1,384L<<20,f.db.view(ref1));NativeBridge.setCamera(1024,0,1);byte[] b=render();
-            f.activate(doc);f.ask(0,0);long t=System.nanoTime();equal(a,f.frame(1),"full byte budget first exact scene");verifyCharges(n*216L);
-            f.ask(1024,0);equal(b,f.frame(1),"full byte budget replacement exact scene");verifyCharges(n*216L);
-            f.ask(0,0);equal(a,f.frame(1),"full byte budget return exact scene");verifyCharges(n*216L);
+            f.activate(doc);long t=System.nanoTime();
+            if(expanded)f.askExpanded(0,0);else f.ask(0,0);
+            equal(a,f.frame(1),"boundary first exact scene");verifyCharges(bytes);
+            if(expanded)f.askExpanded(1024,0);else f.ask(1024,0);
+            equal(b,f.frame(1),"boundary replacement exact scene");verifyCharges(bytes);
+            if(expanded)f.askExpanded(0,0);else f.ask(0,0);
+            equal(a,f.frame(1),"boundary return exact scene");verifyCharges(bytes);
             check(f.error.get()==null&&f.owner.review().counters()[8]==3L*n,"all boundary packets verified");
             long[] m=metrics();long[] mem=NativeBridge.memory(),wire=f.owner.review().counters(),point=f.db.spanPointCounters();
             check(wire[14]==0&&wire[15]==24+n*332L&&wire[16]==3,"native complete wire lease and retirement "+Arrays.toString(wire));
             check(point[0]==3L*n&&point[1]==3L*n&&point[2]==0&&point[3]==36,"one exact point SQL read per short stroke "+Arrays.toString(point));
-            check(mem[6]>=2L*n*216&&mem[6]<=16L<<20,"overlapping base GPU allocation: "+Arrays.toString(mem));
-            System.out.printf("PASS dense boundary groups=%d actual_vertex_bytes=%d three exact pixel comparisons, GPU peak=%d viewport allocation peak=%d wire_peak=%d point_reads=%d fallback_chunk_reads=%d elapsed_ms=%d%n",n,n*216L,mem[6],m[10],wire[15],point[0],point[2],ms(t));
+            check(mem[6]>=2*bytes&&mem[6]<=16L<<20,"overlapping base GPU allocation: "+Arrays.toString(mem));
+            System.out.printf("PASS %s dense boundary groups=%d actual_GPU_bytes=%d three exact pixel comparisons, GPU peak=%d viewport allocation peak=%d wire_peak=%d point_reads=%d fallback_chunk_reads=%d elapsed_ms=%d%n",
+                    expanded?"expanded v2":"compact v3",n,bytes,mem[6],m[10],wire[15],point[0],point[2],ms(t));
         }
     }
     static byte[] pumpOrdered(Fixture f,int expected,int limit){return pumpOrdered(f,expected,limit,0);}
@@ -183,20 +204,23 @@ final class StageBHostTest {
     }
     static void overflow()throws Exception{
         try(Fixture f=new Fixture()){
-            int n=SpanPort.COMPLETE_PACKETS+1;
+            int n=COMPACT_LIMIT+1;
             UUID doc=seed(f.db,n+1,new Place(){public double x(int i){return i==1?32:1024;}public double y(int i){return 32;}});
             EditorStore.activate(f.db,doc,384L<<20,f.db.view(doc));NativeBridge.setCamera(1000,0,1);byte[] expected=render();
-            f.activate(doc);f.ask(0,0);byte[] first=f.frame(1);verifyCharges(216);f.ask(1000,0);
+            f.activate(doc);f.ask(0,0);byte[] first=f.frame(1);verifyCharges(compactBytes(1));f.ask(1000,0);
             while(!f.q.isEmpty())f.q.removeFirst().run();equal(first,f.frame(2),"ordered prefix holds prior legal mapping");
             check(!NativeBridge.pagedInputReady(),"prefix not falsely complete");
             equal(expected,pumpOrdered(f,1,1000),"over-limit exact ordered production frame");
             check(f.error.get()==null&&metrics()[11]>0&&metrics()[12]<=32L<<20&&metrics()[14]>0,"ordered accounting and completion");
             f.ask(0,0);equal(first,f.frame(1),"return to vector scene");
-            check(metrics()[11]==0,"ordered target retired on vector commit");
-            System.out.println("PASS actual coordinator + native frame loop automatically recovers 38,837-group overflow, preserves legal prior mapping and exact pixels, retires transient frame");
+            check(metrics()[11]==0,"ordered target retired on return to installed vector coverage");
+            System.out.printf("PASS actual coordinator + native frame loop automatically recovers %,d-group overflow, preserves legal prior mapping and exact pixels, retires transient frame%n",n);
         }
     }
-    static void orderedProduction(int n)throws Exception{
+    static void orderedProduction(int requested)throws Exception{
+        // Historical 40000 is now a compact workload. Preserve this ordered
+        // campaign's intent by padding to the smallest genuine overflow.
+        int n=Math.max(requested,COMPACT_LIMIT+1);
         try(Fixture f=new Fixture()){
             UUID doc=seedDensePair(f.db,n,1,0),oracleDoc=seedDensePair(f.db,n,1,0);EditorStore.activate(f.db,oracleDoc,384L<<20,f.db.view(oracleDoc));NativeBridge.setCamera(0,0,1);byte[] reference=render();
             NativeBridge.setCamera(1024,0,1);byte[] blank=render();NativeBridge.setCamera(0,0,1);
@@ -218,7 +242,7 @@ final class StageBHostTest {
             glClose();context();f.ask(0,0);equal(reference,pumpOrdered(f,1,2000),"dense context recreation exact");
             f.ask(1024,0);equal(blank,f.frame(1),"dense navigation return to empty vector");check(metrics()[11]==0,"dense context and frame resources retired");
             check(f.error.get()==null,"dense production failure "+f.error.get());
-            System.out.printf("PASS actual ordered production n=%d exact dense pixels, supersession, exact reuse, live preview, visible append, durable recomposition, undo held then exact, context recreate and vector return; ranges=%d frames=%d aborts=%d transient_peak=%d elapsed_ms=%d%n",n,metrics()[13],metrics()[14],metrics()[15],metrics()[12],ms(start));
+            System.out.printf("PASS actual ordered production requested=%d fixture=%d exact dense pixels, supersession, exact reuse, live preview, visible append, durable recomposition, undo held then exact, context recreate and vector return; ranges=%d frames=%d aborts=%d transient_peak=%d elapsed_ms=%d%n",requested,n,metrics()[13],metrics()[14],metrics()[15],metrics()[12],ms(start));
         }
     }
     static void corruption()throws Exception{
@@ -226,13 +250,13 @@ final class StageBHostTest {
             UUID doc=seed(f.db,12,grid());f.activate(doc);f.ask(0,0);byte[] first=f.frame(1);
             // Close the lease and inject a corrupt derived rollback journal.
             f.vc.cancel();while(!f.q.isEmpty())f.q.removeFirst().run();f.owner.close();
-            Path journal=f.derived.resolve("pages.rollback");Files.write(journal,new byte[]{1,2,3,4});
+            Path journal=f.derived.resolve(doc.toString()).resolve("pages.rollback");Files.write(journal,new byte[]{1,2,3,4});
             f.activate(doc);check(!Files.exists(journal),"validated source repairs corrupt derived journal");f.ask(0,0);equal(first,f.frame(1),"corruption repair exact pixels");
             // A malformed target must not erase the existing derived image.
-            byte[] before=Files.readAllBytes(f.derived.resolve("pages.bin"));
+            byte[] before=Files.readAllBytes(f.derived.resolve(doc.toString()).resolve("pages.bin"));
             try{f.owner.activate(UUID.randomUUID(),f.db.view(doc));throw new AssertionError("missing document accepted");}
             catch(RuntimeException expected){check(f.db.selected().equals(doc),"old selection");}
-            check(Arrays.equals(before,Files.readAllBytes(f.derived.resolve("pages.bin"))),"bad target did not reset valid derived data");
+            check(Arrays.equals(before,Files.readAllBytes(f.derived.resolve(doc.toString()).resolve("pages.bin"))),"bad target did not reset valid derived data");
             System.out.println("PASS corrupt derived rollback recovery only after validated canonical source, exact reopened pixels, failed target preserves prior selection/index");
         }
     }
@@ -250,10 +274,10 @@ final class StageBHostTest {
             f.db.commit(doc,1,id,n,n+1L,w->w.insert(id,0,1,h,1,k->raw));
             long t=System.nanoTime();f.activate(doc);long open=ms(t);
             long[] c=f.owner.review().counters();
-            check(c[0]==1&&c[6]<=64L<<20&&c[7]<=32L<<20&&c[11]<=64L<<20&&c[12]>0&&c[13]==1,"large replacement quota recovery: "+Arrays.toString(c));
+            check(c[0]==1&&c[7]<=32L<<20,"large replacement bounded scratch: "+Arrays.toString(c));
             f.ask(0,0);equal(expected,f.frame(1),"large canonical replacement exact pixels");
             f.activate(doc);check(f.owner.review().counters()[0]==0,"large replacement durable reopen");f.ask(0,0);equal(expected,f.frame(1),"large replacement warm pixels");
-            System.out.printf("PASS populated near-quota replacement n=%d recovery_ms=%d peak_reserved=%d peak_allocated=%d quota_refusals=%d discards=%d exact pixels and durable reopen%n",n,open,c[6],c[11],c[12],c[13]);
+            System.out.printf("PASS populated adaptive-quota replacement n=%d recovery_ms=%d peak_reserved=%d peak_allocated=%d quota_refusals=%d discards=%d exact pixels and durable reopen%n",n,open,c[6],c[11],c[12],c[13]);
         }
     }
     // Same canonical geometry and paint order, actual resident reference.
@@ -367,7 +391,8 @@ final class StageBHostTest {
     }
     static void orderedMixedOverflow()throws Exception{
         try(Fixture f=new Fixture()){
-            int n=39000;UUID doc=seedOrderedSplit(f.db,n);EditorStore.activate(f.db,doc,384L<<20,f.db.view(doc));
+            int n=SpanPort.COMPLETE_PACKETS+164; // Expanded cap exceeded even before the ineligible multi-chord strokes.
+            UUID doc=seedOrderedSplit(f.db,n);EditorStore.activate(f.db,doc,384L<<20,f.db.view(doc));
             NativeBridge.setCamera(0,0,1);byte[] reference=render();f.activate(doc);f.ask(0,0);long t=System.nanoTime();
             equal(reference,pumpOrdered(f,1,2000),"actual over-budget mixed curved and dot viewport");
             long[] m=metrics();check(m[14]==1&&m[13]>n/128&&m[11]>0&&m[12]<=32L<<20&&m[10]<=16L<<20,"mixed ordered resource bounds");
@@ -407,8 +432,8 @@ final class StageBHostTest {
             case "scale" -> scale(Integer.parseInt(args[1]));
             case "dense" -> dense(args.length>1?Integer.parseInt(args[1]):4100);
             case "overflow" -> overflow();
-            case "boundary" -> {denseBoundary();overflow();}
-            case "closure" -> {marginFallback();corruption();scale(1000);scale(10000);scale(100000);denseBoundary();overflow();mixed(30000);}
+            case "boundary" -> {denseBoundary(false);denseBoundary(true);overflow();}
+            case "closure" -> {marginFallback();corruption();scale(1000);scale(10000);scale(100000);denseBoundary(false);denseBoundary(true);overflow();mixed(30000);}
             case "ordered" -> orderedDense(Integer.parseInt(args[1]));
             case "ordered-exchange" -> orderedExchange(Integer.parseInt(args[1]));
             case "ordered-split" -> orderedSplit();

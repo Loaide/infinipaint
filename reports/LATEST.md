@@ -1,3 +1,19 @@
+# Current M04 — foundation final handoff (host-verified contracts, no production cutover)
+
+Owner requested the three outstanding E/interface fixes on the applied consolidated baseline. Streaming scene cache replaces whole-scene snapshot admission; vector-only capture bypasses legacy live meshes and retains sealed curves; a single combined base/live lease validates source identity, coverage, revision, resource generation and explicit presentation acknowledgement. A/B capacity and integrity improvements preserved. GLES remains a compatibility reference only; no work to migrate it to the new port. The future renderer binds the sink and selects vector-only capture before activation. No Vulkan execution, LOD, precision development or physical acceptance in this correction. [Final handoff](M04_FOUNDATION_FINAL.md) · [Host evidence](M04_FOUNDATION_FINAL_HOST_RESULTS.txt). Do not install or rerun the failed GLES tablet workload. No new milestone.
+
+# Current M04 — consolidated A + B + E + minimal renderer boundary (host source candidate)
+
+Frozen scope; no Vulkan execution, adaptive LOD or extreme zoom work. Supersedes earlier foundation checkpoint status below. Adaptive index capacity, metadata-validated deferred-raw activation, per-document persistent cache, paginated ordered vector port, CPU scene reuse/leases and native live-curve snapshots implemented and host-tested. The existing GLES UI renderer is not switched to the new port. End-to-end E/backend integration and physical acceptance remain unverified/incomplete; no closure or production readiness claim. [Consolidated report](M04_FOUNDATION_CONSOLIDATED.md) · [Host evidence](M04_FOUNDATION_CONSOLIDATED_HOST_RESULTS.txt). Previous Android renderer failed: no repeat stress test or install/merge.
+
+# M04 foundation correction — review checkpoint, NOT ACCEPTED
+
+Owner authorized revisiting historical constraints. Adaptive persistent index capacity, durable derived cache retention, selected vector packet port, and 28-byte multi-chord conversion are implemented and host tested. This does NOT complete Vulkan readiness. Full cold activation, camera-independent production residency, certified precision/LOD, live geometry and bounded Vulkan execution remain open. Previous tablet candidate failed; do not install, rerun dense tablet tests or merge. [Scope and blockers](M04_FOUNDATION_CORRECTION.md) · [host evidence](M04_FOUNDATION_HOST_RESULTS.txt).
+
+# M04 Package 1 — Navigation correction (NOT ACCEPTED)
+
+[Integrated report](M04_NAVIGATION.md) · [host outputs](M04_NAVIGATION_HOST_RESULTS.txt) · [isolated verification](../docs/M04_NAVIGATION_ACCEPTANCE.md). Host exact fidelity, current warm navigation and lifecycle suite pass. Android build, device parity, actual 90 Hz presentation, physical memory and dense handwriting capacity remain open. Guarded correction over the uploaded task worktree; no install or merge.
+
 # M04 Package 1 — Stage B isolated Android test candidate (NOT ACCEPTED)
 
 [Report](M04_PACKAGE1_STAGE_B_ANDROID_CANDIDATE.md) · [actual logs](M04_PACKAGE1_STAGE_B_ANDROID_HOST_RESULTS.txt) · [isolated Android verification](../docs/M04_STAGE_B_ANDROID_TEST.md). Host improvements verified, Android uncompiled. Stage B open; no normal-app replacement/merge.

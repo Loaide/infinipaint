@@ -55,6 +55,11 @@ static void verify(sp::Cache::Ready& ready,Fixture& f,sp::Stats& stats,uint64_t 
             check(packet.span.ordinal==k&&packet.vertices.first==f.starts[k]&&packet.vertices.count==f.starts[k+1]-f.starts[k],"packet extent");
             check(sp::materialize(packet,f.tx,f.ty,actual)&&actual.count==packet.vertices.count,"materialize");
             check(std::memcmp(actual.vertices.data(),f.vertices.data()+f.starts[k],actual.count*sizeof(sp::V1Vertex))==0,"vertex bytes");
+            sp::InstancePacket instances{};check(sp::materializeInstances(packet,f.tx,f.ty,instances)&&instances.count*6==actual.count,"compact instance count");
+            for(uint32_t c=0;c<instances.count;++c){const auto& v=f.vertices[f.starts[k]+6*c];const sp::ChordInstance expected{v.x,v.y,v.len,v.radius,v.endRadius,v.dirX,v.dirY};
+                check(std::memcmp(&instances.chords[c],&expected,sizeof(expected))==0,"compact instance exact fields");}
+            sp::InstancePacket invalidInstances{};invalidInstances.count=123;auto invalid=packet;invalid.box={0,0,0,0};
+            check(!sp::materializeInstances(invalid,f.tx,f.ty,invalidInstances)&&invalidInstances.count==123,"compact invalid bounds atomic");
             sp::VertexPacket rejected;rejected.count=123;auto bad=packet;bad.vertices.count+=6;
             check(!sp::materialize(bad,f.tx,f.ty,rejected)&&rejected.count==123,"bad extent atomic");
             bad=packet;bad.box={0,0,0,0};check(!sp::materialize(bad,f.tx,f.ty,rejected)&&rejected.count==123,"bad bounds atomic");
@@ -80,7 +85,7 @@ static void inlinePackets(){Temp dir;sp::Stats stats;sp::Cache cache(stats);chec
 }
 static void randomized(int seeds){Temp dir;sp::Stats stats;sp::Cache cache(stats);check(cache.init(dir.path),"cache");
     for(int i=0;i<seeds;++i){Fixture f(i+1,1+uint32_t(i*7919%6000));auto reader=f.reader(1+(i*13)%64);auto ready=cache.createVerified(f.source,noStop,reader);check(bool(ready),"source build");verify(*ready,f,stats,i,60);ready.reset();cache.close();check(cache.init(dir.path),"reopen");const auto raw=stats.rawSamples.load();ready=cache.lookupVerified(f.source);check(bool(ready),"source-only lookup");verify(*ready,f,stats,i+1000,40);check(stats.rawSamples==raw,"no replay on warm seek");}
-    std::printf("PASS seeds=%d ranges=%llu exact_packets=%llu exact_vertices=%llu peak_disk=%llu\n",seeds,(unsigned long long)ranges,(unsigned long long)packets,(unsigned long long)vertices,(unsigned long long)stats.peakBytes.load());
+    std::printf("PASS seeds=%d ranges=%llu exact_packets=%llu exact_vertices=%llu compact_instance_fields=exact peak_disk=%llu\n",seeds,(unsigned long long)ranges,(unsigned long long)packets,(unsigned long long)vertices,(unsigned long long)stats.peakBytes.load());
 }
 static void faults(){Temp dir;sp::Stats stats;sp::Cache cache(stats);check(cache.init(dir.path),"cache");Fixture f(99,4097);auto create=[&]{auto reader=f.reader();return cache.createVerified(f.source,noStop,reader);};
     auto ready=create();check(bool(ready),"good build");ready.reset();
@@ -97,10 +102,21 @@ static void faults(){Temp dir;sp::Stats stats;sp::Cache cache(stats);check(cache
     for(int i=1;i<=40;++i){int polls=0;auto cancel=[&]{return ++polls>=i;};auto reader=f.reader();check(!cache.createVerified(f.source,cancel,reader)&&!cache.lookupVerified(f.source),"cancel build atomic");}
     check(bool(create()),"recovery");std::puts("PASS identity/extent, 40 cancelled range reads, late leaf corruption, short/excess/late-corrupt source, digest/header/mesh mismatches, 40 cancelled builds, recovery");
 }
-static void scale(){Temp dir;sp::Stats stats;sp::Cache cache(stats);check(cache.init(dir.path),"cache");sp::VerifiedSource src{};src.key.id=1;src.key.geometry=1;src.durable=1;src.samples=100000;d::Brush brush{};check(d::wire::header(brush,0,0,src.header),"header");
+static void associative(){Temp dir;sp::Stats stats;sp::Cache cache(stats,sp::pagedCacheBudget,true);check(cache.init(dir.path),"production cache");Fixture f(101,128);
+    std::vector<sp::VerifiedSource> keys;const auto bucket=cache.bucket(f.source.key);
+    for(int64_t id=1;keys.size()<9;++id){auto src=f.source;src.key.id=id;if(cache.bucket(src.key)==bucket)keys.push_back(src);}
+    for(size_t i=0;i<8;++i){auto r=f.reader();check(bool(cache.createVerified(keys[i],noStop,r)),"colliding record retained");}
+    cache.close();check(cache.init(dir.path),"production reopen");
+    for(size_t i=0;i<8;++i)check(bool(cache.lookupVerified(keys[i])),"eight colliding durable entries");
+    auto r=f.reader();check(bool(cache.createVerified(keys[8],noStop,r)),"ninth entry");
+    check(!cache.lookupVerified(keys[0]),"least recent evicted");for(size_t i=1;i<9;++i)check(bool(cache.lookupVerified(keys[i])),"other colliding entries retained");
+    std::puts("PASS production eight-way persistent cache: collision retention, durable reopen, LRU eviction");
+}
+static void scale(bool large=false){Temp dir;sp::Stats stats;sp::Cache cache(stats,large?sp::pagedCacheBudget:sp::diskCeiling);check(cache.init(dir.path),"cache");sp::VerifiedSource src{};src.key.id=1;src.key.geometry=1;src.durable=1;src.samples=large?300000:100000;d::Brush brush{};check(d::wire::header(brush,0,0,src.header),"header");
     auto makeReader=[&]{return [&,offset=uint32_t(0)](std::span<uint8_t> bytes)mutable{const auto n=std::min<size_t>(src.samples-offset,bytes.size()/36);if(!n)return size_t(0);std::array<input::RawInputPoint,64> points{};for(size_t i=0;i<n;++i){double k=double(offset+i);points[i]={{k,0},1+k*.003,.5f,0,0};}check(d::wire::samples(std::span(points).first(n),bytes.first(n*36)),"generated wire");offset+=uint32_t(n);return n*36;};};
     d::SourceDigest hash;hash.update(src.header);std::array<uint8_t,64*36> chunk{};auto hashReader=makeReader();for(size_t n;(n=hashReader(chunk));)hash.update(std::span(chunk).first(n));src.key.digest=hash.finish();
     auto reader=makeReader();auto start=sp::Clock::now();auto ready=cache.createVerified(src,noStop,reader);check(bool(ready),"generated source build");auto ns=sp::elapsed(start);sp::PacketRange range{};const auto before=stats.rawSamples.load();start=sp::Clock::now();auto w=sp::directAtomic(ready->file,ready->manifest,ready->manifest.root.count-128,128,stats,noStop,range);auto readNs=sp::elapsed(start);check(stats.rawSamples==before&&range.count==128,"direct no replay");
+    if(large)check(stats.bytes.load()>sp::diskCeiling,"cross old per-record file ceiling");
     std::printf("PASS generated samples=%u (no raw history or mesh), disk=%llu build_ms=%.3f direct128_us=%.3f pages=%u\n",src.samples,(unsigned long long)stats.bytes.load(),ns/1e6,readNs/1e3,w.pages);
 }
 // This separate SQLite fixture is not the Android canonical schema. It
@@ -137,4 +153,4 @@ static void storagePipeline(){
     sql("UPDATE revision SET value=5; DELETE FROM source WHERE id=1 AND chunk=1;");check(!catalog.rebuild(identity,strokes,noStop,enumerate),"missing canonical chunk rejected");check(catalog.open(identity,noStop),"old derived generation rollback (not proof of canonical integrity)");
     check(sqlite3_close(db)==SQLITE_OK,"close source sqlite");std::printf("PASS SQLite canonical fixture strokes=%d groups=%zu exact_packets=%llu exact_vertices=%llu viewport_queries=200 stale_revision/missing_chunk rejected\n",strokes,n,(unsigned long long)exact,(unsigned long long)vertices);
 }
-int main(int argc,char** argv){if(argc>1&&std::string_view(argv[1])=="inline")inlinePackets();else if(argc>1&&std::string_view(argv[1])=="faults")faults();else if(argc>1&&std::string_view(argv[1])=="scale")scale();else if(argc>1&&std::string_view(argv[1])=="pipeline")storagePipeline();else randomized(argc>1?std::atoi(argv[1]):64);}
+int main(int argc,char** argv){if(argc>1&&std::string_view(argv[1])=="inline")inlinePackets();else if(argc>1&&std::string_view(argv[1])=="faults")faults();else if(argc>1&&std::string_view(argv[1])=="scale")scale();else if(argc>1&&std::string_view(argv[1])=="large-cache")scale(true);else if(argc>1&&std::string_view(argv[1])=="associative")associative();else if(argc>1&&std::string_view(argv[1])=="pipeline")storagePipeline();else randomized(argc>1?std::atoi(argv[1]):64);}

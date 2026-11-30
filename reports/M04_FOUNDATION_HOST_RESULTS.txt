@@ -1,0 +1,83 @@
+Actual host results; not Android or Vulkan acceptance.
+
+==== native.log ====
+PASS native failure/death/recovery/corruption cases=18 exclusive owner
+PASS native quota rejection, old generation intact, shrink peak_reserved=249856 peak_allocated=249856 cap=262144
+PASS derived replacement after quota rollback and death after discard; cap=262144
+PASS native sparse 1M groups=1000000 build_ms=1141.108 reopen_ms=2362.898 edit_pages=6 undo_pages=4 peak_reserved=40620032 peak_allocated=40620032 scratch=5243190 exact_queries=501
+PASS native dense 1M strokes, 2M groups, 201 exact queries, local edit, peak_reserved=58986496 peak_allocated=58986496 scratch=5243329
+
+
+==== above-legacy.log ====
+PASS adaptive native 2M strokes 4M synthetic spatial groups logical_bytes=117522432 scratch=14680961 build_ms=4032.260 reopen_ms=5941.516; 251 queries, high-page rollback, persisted edit
+EXIT:0
+
+
+==== span-store.log ====
+PASS seeds=24 query_oracles=2880 exact_packets=137746 direct_pages=4730 builds=24 hits=24 peak_disk=21151744
+PASS dirty/reopen promotion, stale revision, CRC root/leaf, truncation, real partial write, 40 cancelled builds, capacity and recovery
+PASS five source-key mismatches, four invalid range extents, strict quota eviction and reopened ownership
+scale samples=1000 disk=294912 build_ms=6.632 direct128_p50_us=58.918 p95_us=75.594 max_pages=4
+scale samples=10000 disk=2654208 build_ms=41.246 direct128_p50_us=62.153 p95_us=76.245 max_pages=5
+scale samples=100000 disk=26050560 build_ms=112.093 direct128_p50_us=66.079 p95_us=96.495 max_pages=5
+EXIT:0
+
+
+==== verified-final.log ====
+PASS seeds=64 ranges=6400 exact_packets=392936 exact_vertices=2577432 compact_instance_fields=exact peak_disk=46678016
+PASS inline verified 256 randomized 1..8-sample records, 3840 exact file-wire/legacy-vertex comparisons, digest/cancel/range refusal atomic
+PASS identity/extent, 40 cancelled range reads, late leaf corruption, short/excess/late-corrupt source, digest/header/mesh mismatches, 40 cancelled builds, recovery
+PASS generated samples=100000 (no raw history or mesh), disk=26050560 build_ms=203.796 direct128_us=81.382 pages=5
+PASS generated samples=300000 (no raw history or mesh), disk=78086144 build_ms=665.499 direct128_us=109.515 pages=6
+PASS SQLite canonical fixture strokes=12 groups=782 exact_packets=49635 exact_vertices=338340 viewport_queries=200 stale_revision/missing_chunk rejected
+EXIT:0
+
+
+==== sqlite-final2.log ====
+PASS bounded linked read-ahead: 257 shuffled IDs, page boundaries, inline and long chunk fallback, warm parity, cancellation, extra/missing chunk, wrong digest and broken link rejected before derived mutation
+PASS bounded point read: inline 1/128 samples, strict 129 fallback, extra/missing chunk, corrupt digest and broken neighbor rejected after activation; exact recovery
+PASS vector source port: 400 looped pressure strokes, 51200 samples, 800 groups, 51200 packets, 51600 chords (11145600 expanded bytes), bounded selected transfers, no raw reads in plan, exact oracle, foreign UUID/stale revision/digest/cancel/credit rejection
+PASS actual DocumentDatabase + host SQLite: rollback, reservation, append, idempotent retry, multi-row remove/replace, geometry identity restore, durable reopen, Clear stale/rebuild, 64 randomized exact edit comparisons, >256-group edit overflow + canonical recovery, selected document preserved
+PASS native wire lease: pre-commit privacy, read transaction failure, supersession at transaction end, zero retained wire, exact retry
+PASS ordered native range lease: 2 pages, 1926 vertices, pinned per-page transaction, GL credit, terminal-only commit, late read fault, cancel and restart
+PASS viewport coordinator: query provenance and collapsed window rejection, 10000 coalesced intents, one pending callback, GL credit backpressure, stale claim, empty view, context supersession, cancel, UUID/revision rejection, canonical edit, rejected post recovery; worker reads=9 failures=4 wakeups=6
+PASS production warm camera: full margin, no redundant demand or wake, obsolete claim rejected, revision and context pinned
+PASS cold camera: one build during movement, no upload polling, newest-only follow-up after failed install
+PASS storage-backed eraser: 68 independent whole-record oracle gestures, 41 hits / 27 misses / 292 selected stroke removals, topmost overlap, long span, translated pressure, exact undo and canonical bytes, late cancel, invalid input, bounded work rejection and recovery
+PASS 9,001-candidate multi-page eraser, exact two selected records and durable undo
+PASS 4,200 selected strokes in one atomic erase and durable exact undo
+PASS paged native owner + actual Java canonical writer + host SQLite: pending append/undo/redo, ordered saves, grouped remove/undo/redo, late input callback fault, burned ID, Clear/undo, exact canonical bytes and durable reopen
+EXIT:0
+
+
+==== navigation-final.log ====
+verified Stage A coverage path: max_blend=1
+IP_DOC_OPEN: Activation 0dfeee76-23e9-4168-babd-c35bade76147 load
+IP_DOC_OPEN: Activation 0dfeee76-23e9-4168-babd-c35bade76147 reserve
+IP_DOC_OPEN: Activation 0dfeee76-23e9-4168-babd-c35bade76147 stage
+IP_DOC_OPEN: Activation 0dfeee76-23e9-4168-babd-c35bade76147 select
+IP_DOC_OPEN: Activation 0dfeee76-23e9-4168-babd-c35bade76147 publish
+PASS looped pen 120/120 current; cold request-to-readback 48 ms; warm readback p50/p95/p99/max 1.13/1.90/2.50/3.20 ms; draws/frame 36.00; base uploads=0, buffer allocations=0, canonical reads=0
+verified Stage A coverage path: max_blend=1
+IP_DOC_OPEN: Activation 158adaf6-70ef-42fe-8ef8-2a053488fce4 load
+IP_DOC_OPEN: Activation 158adaf6-70ef-42fe-8ef8-2a053488fce4 reserve
+IP_DOC_OPEN: Activation 158adaf6-70ef-42fe-8ef8-2a053488fce4 stage
+IP_DOC_OPEN: Activation 158adaf6-70ef-42fe-8ef8-2a053488fce4 select
+IP_DOC_OPEN: Activation 158adaf6-70ef-42fe-8ef8-2a053488fce4 publish
+PASS 40032 device fixture 120/120 current; cold request-to-readback 3229 ms; warm readback p50/p95/p99/max 12.25/14.74/17.78/28.38 ms; draws/frame 625.00; base uploads=0, buffer allocations=0, canonical reads=0
+Warning: extension 'GL_EXT_blend_minmax' cannot be disabled
+verified Stage A coverage path: max_blend=0
+IP_DOC_OPEN: Activation 6d8b19b9-ddc1-4b24-9ee5-d965fae17fa5 load
+IP_DOC_OPEN: Activation 6d8b19b9-ddc1-4b24-9ee5-d965fae17fa5 reserve
+IP_DOC_OPEN: Activation 6d8b19b9-ddc1-4b24-9ee5-d965fae17fa5 stage
+IP_DOC_OPEN: Activation 6d8b19b9-ddc1-4b24-9ee5-d965fae17fa5 select
+IP_DOC_OPEN: Activation 6d8b19b9-ddc1-4b24-9ee5-d965fae17fa5 publish
+PASS looped pen 120/120 current; cold request-to-readback 45 ms; warm readback p50/p95/p99/max 11.24/12.72/18.84/62.81 ms; draws/frame 306.00; base uploads=0, buffer allocations=0, canonical reads=0
+verified Stage A coverage path: max_blend=0
+IP_DOC_OPEN: Activation 90d7bde1-7221-4b42-aa3c-326d7ba0d84d load
+IP_DOC_OPEN: Activation 90d7bde1-7221-4b42-aa3c-326d7ba0d84d reserve
+IP_DOC_OPEN: Activation 90d7bde1-7221-4b42-aa3c-326d7ba0d84d stage
+IP_DOC_OPEN: Activation 90d7bde1-7221-4b42-aa3c-326d7ba0d84d select
+IP_DOC_OPEN: Activation 90d7bde1-7221-4b42-aa3c-326d7ba0d84d publish
+PASS 40032 device fixture 120/120 current; cold request-to-readback 3184 ms; warm readback p50/p95/p99/max 12.78/17.41/19.80/23.99 ms; draws/frame 625.00; base uploads=0, buffer allocations=0, canonical reads=0
+EXIT:0

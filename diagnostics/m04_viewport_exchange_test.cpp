@@ -64,8 +64,23 @@ static void allocationOracle(){
     }
     std::puts("PASS viewport allocator: exact capacity, refusal, retained capacity, move/swap, 64 concurrent admission races, zero outstanding bytes");
 }
+static void paintRunOracle(){
+    // Distinct and duplicate brush values, including alpha, remain in original order.
+    std::mt19937 gen(0x4e4156);for(unsigned seed=0;seed<64;++seed){
+        ViewportVector<CompactPaintRun> runs;const unsigned n=4096+(gen()%10000);
+        std::vector<std::array<float,4>> colors;std::vector<uint8_t> slots;colors.reserve(n);slots.reserve(n);
+        for(unsigned i=0;i<n;++i){unsigned k=seed%3==0?0:seed%3==1?gen()%33:gen()%1001;
+            colors.push_back({float(k%7)/6.f,float(k%11)/10.f,float(k%13)/12.f,float(k%17)/16.f});
+            slots.push_back(appendCompactPaint(runs,i,colors.back()));}
+        size_t at=0;for(const auto& run:runs){assert(run.first==at&&run.count>0&&run.count<=compactIndexChords&&run.used>0&&run.used<=compactPaletteSlots);
+            for(unsigned j=0;j<run.count;++j,++at){assert(slots[at]<run.used&&run.palette[slots[at]]==colors[at]);}}
+        assert(at==n);if(seed%3==0)assert(runs.size()==(n+compactIndexChords-1)/compactIndexChords);
+    }
+    assert(viewportAllocated.load()==0);
+    std::puts("PASS immutable ordered paint runs: 64 randomized fixtures, exact palette slots, alpha, contiguous index boundaries, monochrome batches and retirement");
+}
 int main(){
-    allocationOracle();coverageOracle();
+    allocationOracle();coverageOracle();paintRunOracle();
     using Stage=ViewportExchange::Stage;ViewportExchange x;auto b=wire();auto stop=[](){return false;};
     auto invalid=stamp();invalid.zoom=0;assert(!x.request(invalid).serial);
     auto a=x.request(stamp());assert(a.serial&&x.current(a));auto v1=wire(1);assert(x.stage(a,a.stamp.window(),v1,stop)==Stage::Invalid&&!x.claim());

@@ -20,6 +20,8 @@ class ViewportGpu {
     ViewportTicket activeTicket_{};
     spatial::Window activeCoverage_{};
     ViewportVector<BatchStroke> activeStrokes_;
+    bool activeCompact_=false;
+    ViewportVector<CompactPaintRun> activePaintRuns_;
     uint64_t context_=0;
     void discardPending(ViewportExchange& exchange,bool deleteName) noexcept {
         if(staging_&&deleteName)glDeleteBuffers(1,&staging_);
@@ -34,12 +36,12 @@ public:
     void contextLost(ViewportExchange& exchange,uint64_t next) noexcept {
         // Old names belong to the old context, even if numerically reused.
         exchange.forgetPublished();discardPending(exchange,false);active_=0;
-        activeTicket_={};activeCoverage_={};release(activeBytes_);activeBytes_=0;ViewportVector<BatchStroke>{}.swap(activeStrokes_);context_=next;
+        activeTicket_={};activeCoverage_={};release(activeBytes_);activeBytes_=0;activeCompact_=false;ViewportVector<BatchStroke>{}.swap(activeStrokes_);ViewportVector<CompactPaintRun>{}.swap(activePaintRuns_);context_=next;
     }
     void close(ViewportExchange& exchange) noexcept {
         exchange.forgetPublished();discardPending(exchange,true);
         if(active_)glDeleteBuffers(1,&active_);
-        active_=0;release(activeBytes_);activeBytes_=0;activeTicket_={};activeCoverage_={};ViewportVector<BatchStroke>{}.swap(activeStrokes_);context_=0;
+        active_=0;release(activeBytes_);activeBytes_=0;activeCompact_=false;activeTicket_={};activeCoverage_={};ViewportVector<BatchStroke>{}.swap(activeStrokes_);ViewportVector<CompactPaintRun>{}.swap(activePaintRuns_);context_=0;
     }
     const ViewportTicket& activeTicket() const noexcept {return activeTicket_;}
     // GL owner only. Do not expose unguarded GPU handles to a frame caller.
@@ -52,7 +54,9 @@ public:
     }
     template<class Draw> bool drawCovered(const ViewportStamp& target,Draw&& draw) const {
         if(!covers(target))return false;
-        return draw(target,active_,activeStrokes_);
+        if constexpr(requires {draw(target,active_,activeStrokes_,activeCompact_,activePaintRuns_);})
+            return draw(target,active_,activeStrokes_,activeCompact_,activePaintRuns_);
+        else return !activeCompact_&&draw(target,active_,activeStrokes_);
     }
     size_t activeBytes() const noexcept {return activeBytes_;}
     // `budget` is capped even if a caller passes a bigger value. One advance
@@ -66,7 +70,9 @@ public:
         const auto t=pending_->ticket;
         auto fail=[&]{if(pending_->ordered)exchange.cancelIfCurrent(t);discardPending(exchange,true);return Progress::Failed;};
         if(t.stamp.context!=context_||!exchange.current(t)){discardPending(exchange,true);return Progress::Obsolete;}
-        const auto bytes=pending_->batch.vertices.size()*sizeof(V1Vertex);
+        const auto& batch=pending_->batch;
+        const auto geometryBytes=batch.compact?batch.chords.size()*sizeof(CompactChord):batch.vertices.size()*sizeof(V1Vertex);
+        const auto bytes=geometryBytes+(batch.compact?std::min(batch.chords.size(),compactIndexChords)*6*sizeof(uint16_t):0);
         if(bytes>reviewVertexBytes||glGetError()!=GL_NO_ERROR){return fail();}
         if(uploaded_<bytes&&!budget)return Progress::Pending;
         if(bytes&&!staging_){
@@ -80,14 +86,23 @@ public:
             if(glGetError()!=GL_NO_ERROR){glBindBuffer(GL_ARRAY_BUFFER,0);return fail();}
         }
         if(uploaded_<bytes){
-            const auto amount=std::min({bytes-uploaded_,budget,frameUploadBytes});
-            if(!amount){glBindBuffer(GL_ARRAY_BUFFER,0);return Progress::Pending;}
+            const auto credit=std::min({bytes-uploaded_,budget,frameUploadBytes});
+            if(!credit){glBindBuffer(GL_ARRAY_BUFFER,0);return Progress::Pending;}
             glBindBuffer(GL_ARRAY_BUFFER,staging_);
-            auto data=reinterpret_cast<const uint8_t*>(pending_->batch.vertices.data());
-            glBufferSubData(GL_ARRAY_BUFFER,GLintptr(uploaded_),GLsizeiptr(amount),data+uploaded_);
-            lastUpload=amount;glBindBuffer(GL_ARRAY_BUFFER,0);
+            const auto amount=std::min(credit,geometryBytes-std::min(uploaded_,geometryBytes));
+            if(amount){
+                const void* geometry=batch.compact?static_cast<const void*>(batch.chords.data()):batch.vertices.data();
+                auto data=static_cast<const uint8_t*>(geometry);
+                glBufferSubData(GL_ARRAY_BUFFER,GLintptr(uploaded_),GLsizeiptr(amount),data+uploaded_);
+            }
+            if(credit>amount){
+                const auto offset=uploaded_+amount;
+                auto data=reinterpret_cast<const uint8_t*>(compactIndices.data());
+                glBufferSubData(GL_ARRAY_BUFFER,GLintptr(offset),GLsizeiptr(credit-amount),data+(offset-geometryBytes));
+            }
+            lastUpload=credit;glBindBuffer(GL_ARRAY_BUFFER,0);
             if(glGetError()!=GL_NO_ERROR){return fail();}
-            uploaded_+=amount;
+            uploaded_+=credit;
         }
         if(uploaded_!=bytes)return Progress::Pending;
         if(pending_->ordered){
@@ -104,7 +119,9 @@ public:
         GLuint old=0;size_t oldBytes=0;
         const bool installed=exchange.commit(t,[&]() noexcept {
             old=active_;oldBytes=activeBytes_;active_=staging_;staging_=0;stagingBytes_=0;activeTicket_=t;activeCoverage_=pending_->queried;activeBytes_=bytes;
+            activeCompact_=pending_->batch.compact;
             activeStrokes_.swap(pending_->batch.strokes); // outgoing metadata retires to worker
+            activePaintRuns_.swap(pending_->batch.paintRuns);
         });
         if(!installed){discardPending(exchange,true);return Progress::Obsolete;}
         uploaded_=0;exchange.retire(pending_);

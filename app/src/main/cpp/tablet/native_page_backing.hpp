@@ -25,7 +25,9 @@ private:
     uint64_t limit_,unit_=4096,oldSize_=0,loggedCount_=0;
     document::Digest headerDigest_{};
     bool active_=false,poisoned_=false;
-    std::array<uint8_t,diskLimit/pageBytes+1> logged_{};
+    std::vector<uint8_t> logged_;
+    bool adaptive_=false;
+    static constexpr uint64_t freeReserve=256ull<<20;
     Hook hook_;void* hookArg_;
     static void require(bool ok){if(!ok)throw Failure::Invalid;}
     static void io(bool ok){if(!ok)throw errno==ENOSPC||errno==EDQUOT?Failure::Capacity:Failure::Io;}
@@ -71,11 +73,11 @@ private:
         // incomplete append. Only an unadmitted trailing record is ignored.
         std::array<uint8_t,counterBytes> c{};readBytes(journal_,c,baseHeaderBytes);
         require(sealed(c)&&std::equal(c.begin()+8,c.begin()+40,h.end()-32));
-        const auto records=get64(c);require(records<=diskLimit/pageBytes);
+        const auto records=get64(c);require(records<=original/pageBytes&&records<=limit_/pageBytes);
         const auto committed=headerBytes+records*recordBytes;require(bytes>=committed&&bytes-committed<=recordBytes);
-        std::array<uint8_t,diskLimit/pageBytes+1> seen{};std::array<uint8_t,recordBytes> r{};
+        std::vector<uint8_t> seen(indexBitmapBytes(original/pageBytes),0);std::array<uint8_t,recordBytes> r{};
         for(uint64_t i=0;i<records;++i){readBytes(journal_,r,headerBytes+i*recordBytes);const auto id=get64(r);
-            require(sealed(r)&&id>0&&id<original/pageBytes&&!seen[id]);seen[id]=1;}
+            require(sealed(r)&&id>0&&id<original/pageBytes&&testAndSet(seen,id));}
         for(uint64_t i=0;i<records;++i){readBytes(journal_,r,headerBytes+i*recordBytes);const auto id=get64(r);writeBytes(main_,std::span(r).subspan(8,pageBytes),id*pageBytes);signal(Point::RollbackPage);}
         if(original)writeBytes(main_,std::span(h).subspan(32,pageBytes),0);
         resize(main_,original);sync(main_);removeJournal();++recoveries;
@@ -96,12 +98,20 @@ private:
     }
 public:
     uint64_t peakReserved=0,peakAllocated=0,reads=0,writes=0,undoPages=0,recoveries=0,quotaRefusals=0,discards=0;
-    explicit NativePageBacking(const char* directory,uint64_t limit=diskLimit,Hook hook=nullptr,void* arg=nullptr,bool canonicalVerified=false):limit_(std::min(limit,diskLimit)),hook_(hook),hookArg_(arg){
+    // A zero requested quota selects the production, available-space policy.
+    // Explicit nonzero quotas remain deterministic for diagnostics and callers.
+    explicit NativePageBacking(const char* directory,uint64_t limit=diskLimit,Hook hook=nullptr,void* arg=nullptr,bool canonicalVerified=false):limit_(std::min(limit,maxIndexBytes)),adaptive_(limit==0),hook_(hook),hookArg_(arg){
         try{
             require(directory&&*directory);dir_=::open(directory,O_RDONLY|O_DIRECTORY|O_CLOEXEC|O_NOFOLLOW);io(dir_>=0);
             struct statvfs v{};io(::fstatvfs(dir_,&v)==0);require(v.f_frsize>0&&v.f_frsize<=pageBytes);unit_=v.f_frsize;
             main_=::openat(dir_,mainName,O_RDWR|O_CREAT|O_CLOEXEC|O_NOFOLLOW,0600);io(main_>=0);
-            io(::flock(main_,LOCK_EX|LOCK_NB)==0);(void)size(main_);
+            io(::flock(main_,LOCK_EX|LOCK_NB)==0);const auto existing=size(main_);
+            if(adaptive_){
+                struct stat j{};uint64_t journalSize=0;
+                if(::fstatat(dir_,journalName,&j,AT_SYMLINK_NOFOLLOW)==0){require(S_ISREG(j.st_mode)&&j.st_size>=0);journalSize=uint64_t(j.st_size);}
+                else if(errno!=ENOENT)io(false);
+                limit_=availableBudget(existing,journalSize,freeBytes(v));
+            }
             try{recover();require(size(main_)%pageBytes==0);observe();}
             catch(Failure f){if(!canonicalVerified||(f!=Failure::Invalid&&f!=Failure::Capacity))throw;resetCorruptDerived();}
         }catch(...){closeFd(journal_);closeFd(main_);closeFd(dir_);throw;}
@@ -127,15 +137,35 @@ public:
         // manifest remains authoritative for this derived image.
         if(n>expected){resize(main_,expected);sync(main_);}observe();return s;
     }
+    static uint64_t freeBytes(const struct statvfs& v)noexcept{
+        return !v.f_frsize?0:uint64_t(v.f_bavail)>UINT64_MAX/v.f_frsize?UINT64_MAX:uint64_t(v.f_bavail)*v.f_frsize;
+    }
+    static uint64_t availableBudget(uint64_t mainBytes,uint64_t journalBytes,uint64_t free) noexcept{
+        if(mainBytes>maxIndexBytes||journalBytes>maxIndexBytes-mainBytes)return 0;
+        const auto owned=mainBytes+journalBytes,extra=free>freeReserve?free-freeReserve:0;
+        return owned+std::min(extra,maxIndexBytes-owned);
+    }
+    uint64_t limit()const noexcept{return limit_;}
+    // Recheck actual free storage before growth; another document/app may
+    // have consumed available space since activation. Never relax journal credit.
+    void growth(uint64_t mainSize,uint64_t journalSize){
+        if(!adaptive_)return;
+        const auto oldMain=rounded(size(main_)),oldJournal=journal_>=0?rounded(size(journal_)):0;
+        const auto newMain=rounded(mainSize),newJournal=rounded(journalSize);
+        const auto extra=(newMain>oldMain?newMain-oldMain:0)+(newJournal>oldJournal?newJournal-oldJournal:0);
+        if(extra){struct statvfs v{};io(::fstatvfs(dir_,&v)==0);const auto free=freeBytes(v);
+            if(free<freeReserve||extra>free-freeReserve){++quotaRefusals;throw Failure::Capacity;}}
+    }
     void begin(bool replace)override{
         usable();require(!active_&&journal_<0);
         if(!replace)require(load().has_value());
-        oldSize_=size(main_);require(oldSize_%pageBytes==0);admit(oldSize_,headerBytes);
+        oldSize_=size(main_);require(oldSize_%pageBytes==0);admit(oldSize_,headerBytes);growth(oldSize_,headerBytes);
+        logged_.assign(indexBitmapBytes(oldSize_/pageBytes),0);
         std::array<uint8_t,baseHeaderBytes> h{};put64(h,journalMagic);put64(std::span(h).subspan(8),oldSize_);
         if(oldSize_)readBytes(main_,std::span(h).subspan(32,pageBytes),0);
         seal(h);std::copy(h.end()-32,h.end(),headerDigest_.begin());loggedCount_=0;
         journal_=::openat(dir_,journalName,O_RDWR|O_CREAT|O_EXCL|O_CLOEXEC|O_NOFOLLOW,0600);io(journal_>=0);
-        try{writeBytes(journal_,h,0);writeCounter(0);sync(journal_);sync(dir_);active_=true;logged_.fill(0);observe();signal(Point::JournalReady);}
+        try{writeBytes(journal_,h,0);writeCounter(0);sync(journal_);sync(dir_);active_=true;observe();signal(Point::JournalReady);}
         catch(...){if(active_)abort();else{closeFd(journal_);if(::unlinkat(dir_,journalName,0)!=0)poisoned_=true;}throw;}
     }
     void get(uint64_t id,Page& page)override{
@@ -144,8 +174,8 @@ public:
     }
     void put(uint64_t id,const Page& page)override{
         usable();require(active_&&journal_>=0&&id>0);if(id>=limit_/pageBytes)throw Failure::Capacity;
-        auto newMain=std::max(size(main_),(id+1)*pageBytes),j=size(journal_);const bool undo=id<oldSize_/pageBytes&&!logged_[id];
-        admit(newMain,j+(undo?recordBytes:0));
+        auto newMain=std::max(size(main_),(id+1)*pageBytes),j=size(journal_);const bool undo=id<oldSize_/pageBytes&&!(logged_[size_t(id/8)]&(1u<<(id%8)));
+        admit(newMain,j+(undo?recordBytes:0));growth(newMain,j+(undo?recordBytes:0));
         if(undo){std::array<uint8_t,recordBytes> r{};put64(r,id);readBytes(main_,std::span(r).subspan(8,pageBytes),id*pageBytes);seal(r);
             require(j==headerBytes+loggedCount_*recordBytes);
             try{writeBytes(journal_,r,j);writeCounter(loggedCount_+1);sync(journal_);}
@@ -153,15 +183,15 @@ public:
                 try{writeCounter(loggedCount_);resize(journal_,j);sync(journal_);}catch(...){poisoned_=true;}
                 throw;
             }
-            ++loggedCount_;logged_[id]=1;++undoPages;observe();signal(Point::RecordReady);}
+            ++loggedCount_;require(testAndSet(logged_,id));++undoPages;observe();signal(Point::RecordReady);}
         writeBytes(main_,std::span(reinterpret_cast<const uint8_t*>(&page),pageBytes),id*pageBytes);++writes;observe();signal(Point::PageWritten);
     }
     void commit(const GenerationState& state)override{
         usable();require(active_&&journal_>=0&&state.valid(limit_));auto expected=(state.pages+1)*pageBytes;
-        require(!state.pages||size(main_)>=expected);admit(std::max(size(main_),expected),size(journal_));
+        require(!state.pages||size(main_)>=expected);admit(std::max(size(main_),expected),size(journal_));growth(std::max(size(main_),expected),size(journal_));
         std::array<uint8_t,pageBytes> h{};auto wire=generation_wire::encode(state);std::copy(wire.begin(),wire.end(),h.begin());
         writeBytes(main_,h,0);observe();signal(Point::ManifestWritten);sync(main_);observe();signal(Point::MainSynced);
-        io(::unlinkat(dir_,journalName,0)==0);active_=false;closeFd(journal_);
+        io(::unlinkat(dir_,journalName,0)==0);active_=false;std::vector<uint8_t>().swap(logged_);closeFd(journal_);
         // After unlink the old generation cannot be promised if directory
         // fsync fails. Fail closed; a new owner must revalidate the sidecar.
         try{sync(dir_);}catch(...){poisoned_=true;throw;}
@@ -170,7 +200,7 @@ public:
     }
     void abort()noexcept override{
         if(!active_)return;
-        try{rollback();}catch(...){poisoned_=true;closeFd(journal_);}active_=false;
+        std::vector<uint8_t>().swap(logged_);try{rollback();}catch(...){poisoned_=true;closeFd(journal_);}active_=false;
     }
 };
 }

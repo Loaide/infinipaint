@@ -279,6 +279,10 @@ core::Result<void> IncrementalSplineBuilder::append(const SplinePoint& p){
     }catch(const std::bad_alloc&){return Error{ErrorCode::AllocationFailure,"Live stroke allocation failed"};}
      catch(const std::length_error&){return Error{ErrorCode::ResourceLimit,"Live stroke size limit"};}
 }
+CurveSpan IncrementalSplineBuilder::curveSpan(std::size_t segment) const noexcept {
+    const auto& c=cached_.segments_[segment];
+    return {segment,cached_.origin_,c.a,c.b,c.c,c.d,departure_pressure(segment),arrival_pressure(segment+1),knot_pressure(segment)};
+}
 core::Result<core::Vec2> IncrementalSplineBuilder::geometry_at(std::size_t segment, double u) const noexcept {
     if (segment >= cached_.segments_.size() || !std::isfinite(u) || u < 0.0 || u > 1.0)
         return Error{ErrorCode::InvalidArgument, "Invalid cached spline segment"};

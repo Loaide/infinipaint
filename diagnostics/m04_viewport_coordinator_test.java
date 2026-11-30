@@ -57,6 +57,64 @@ final class ViewportCoordinatorTest {
         if(error.get()!=null)throw new AssertionError("other thread",error.get());return out.get();
     }
     static ViewportCoordinator.Intent intent(UUID doc,long revision,long camera,long context,double x){return new ViewportCoordinator.Intent(doc,revision,1,camera,context,x,-100,1,128,256);}
+    static void coldMoving(DocumentDatabase.SpanReview review,UUID doc)throws Exception{
+        Queue q=new Queue();AtomicInteger wakes=new AtomicInteger(),reads=new AtomicInteger();
+        ViewportCoordinator c=new ViewportCoordinator(q,()->{reads.incrementAndGet();return review;},
+                wakes::incrementAndGet,e->{throw new AssertionError(e);},()->{},true);
+        c.request(intent(doc,1,34000,4,0));
+        android.database.sqlite.SQLiteDatabase.beforeEndForTest(()->{
+            for(int i=1;i<=32;i++)c.request(intent(doc,1,34000+i,4,i));
+            check(claim()==null,"moving camera cannot use private margin");
+        });
+        q.drain();c.frameStarted();
+        long[] first=other(ViewportCoordinatorTest::claim);
+        check(first!=null&&first[2]==34000&&first[4]==6&&first[5]==1&&reads.get()==1,"motion during read preserves first cold compact ticket");
+        int wakeBase=wakes.get();
+        for(int i=1;i<=32;i++)c.request(intent(doc,1,34100+i,4,i));
+        check(q.size()==0&&wakes.get()==wakeBase,"moving during upload waits for GL credit without polls");
+        check(other(()->retire(true)),"motion preserves first complete margin");
+        c.released();q.drain();
+        check(q.size()==0&&reads.get()==1&&wakes.get()==wakeBase&&other(ViewportCoordinatorTest::claim)==null,
+                "confirmed installed margin satisfies newest target without further work");
+        // Simulate loss of the candidate at upload. Without a successful
+        // publication the trailing target must not be counted as covered.
+        c.request(intent(doc,1,34200,4,100000));q.drain();c.frameStarted();
+        long[] lost=other(ViewportCoordinatorTest::claim);
+        check(lost!=null&&lost[2]==34200,"cold candidate away from installed base");
+        c.request(intent(doc,1,34201,4,100008));c.request(intent(doc,1,34202,4,100032));
+        check(q.size()==0&&!other(()->retire(false)),"failed publication with newest target pending");
+        c.released();q.drain();c.frameStarted();long[] newest=other(ViewportCoordinatorTest::claim);
+        check(newest!=null&&newest[2]==34202&&reads.get()==3,"only newest unproven target reissued on credit");
+        check(other(()->retire(true)),"follow-up commits");c.released();q.drain();c.cancel();q.drain();
+        check(q.peak==1,"bounded cold callback queue");
+        System.out.println("PASS cold camera: one build during movement, no upload polling, newest-only follow-up after failed install");
+    }
+    static void warmCoverage(DocumentDatabase.SpanReview review,UUID doc)throws Exception{
+        Queue q=new Queue();AtomicInteger wakes=new AtomicInteger(),reads=new AtomicInteger();
+        ViewportCoordinator c=new ViewportCoordinator(q,()->{reads.incrementAndGet();return review;},
+                wakes::incrementAndGet,e->{throw new AssertionError(e);},()->{},true);
+        c.request(intent(doc,1,31000,2,0));q.drain();c.frameStarted();
+        long[] base=other(ViewportCoordinatorTest::claim);
+        check(base!=null&&base[2]==31000&&base[4]==6&&base[5]==1,"warm compact base claimed");
+        check(other(()->retire(true)),"warm base installed");
+        c.released();q.drain();
+        int wakeBase=wakes.get();long wires=review.counters()[16];
+        for(int i=0;i<1000;i++)
+            check(c.request(intent(doc,1,31001+i,2,(i%33)),false),"full margin including its outer edge");
+        check(q.size()==0&&reads.get()==1&&wakes.get()==wakeBase&&review.counters()[16]==wires,"covered movement issues no demand or wake");
+        check(!c.request(intent(doc,1,33000,2,33),false)&&q.size()==0,"uncovered movement may defer");
+        c.request(intent(doc,1,33001,2,100000));q.drain();c.frameStarted();
+        check(other(ViewportCoordinatorTest::claim)!=null,"uncovered claim");
+        int beforeReturn=wakes.get();
+        check(c.request(intent(doc,1,33002,2,32),false),"return to installed coverage during obsolete claim");
+        check(!other(()->retire(true)),"obsolete claim cannot replace installed coverage");
+        c.released();q.drain();
+        check(reads.get()==2&&wakes.get()==beforeReturn,"return only reclaims obsolete work");
+        check(!c.request(intent(doc,2,33003,2,0),false),"revision mismatch cannot reuse installed base");
+        check(!c.request(intent(doc,1,33004,3,0),false),"context mismatch cannot reuse installed base");
+        c.cancel();q.drain();
+        System.out.println("PASS production warm camera: full margin, no redundant demand or wake, obsolete claim rejected, revision and context pinned");
+    }
     public static void main(String[] args)throws Exception{
         Path root=Files.createTempDirectory("ip-viewport-coordinator-");Path derived=Files.createDirectory(root.resolve("derived"));
         try(DocumentDatabase db=DocumentDatabase.open(root.resolve("canonical.sqlite").toFile(),true)){
@@ -139,9 +197,18 @@ final class ViewportCoordinatorTest {
                 queue.reject=true;c.request(intent(doc,2,10008,2,0));check(failures.get()==4,"rejected post surfaced");
                 queue.reject=false;c.request(intent(doc,2,10009,2,0));queue.drain();c.frameStarted();check(other(ViewportCoordinatorTest::claim)!=null,"retry after rejected post");
                 check(other(()->retire(true)),"retry committed");c.released();queue.drain();c.cancel();queue.drain();
-                check(queue.peak==1&&wakes.get()<20,"bounded callback queue and wake coalescing");
-                System.out.println("PASS viewport coordinator: query provenance and collapsed window rejection, 10000 coalesced intents, one pending callback, GL credit backpressure, stale claim, empty view, context supersession, cancel, UUID/revision rejection, canonical edit, rejected post recovery; worker reads="+reads.get()+" failures="+failures.get()+" wakeups="+wakes.get());
-            }
+                 check(queue.peak==1&&wakes.get()<20,"bounded callback queue and wake coalescing");
+                 System.out.println("PASS viewport coordinator: query provenance and collapsed window rejection, 10000 coalesced intents, one pending callback, GL credit backpressure, stale claim, empty view, context supersession, cancel, UUID/revision rejection, canonical edit, rejected post recovery; worker reads="+reads.get()+" failures="+failures.get()+" wakeups="+wakes.get());
+             }
+             // Cancel drops demand, not installed proof. A different document
+             // cannot accidentally hit the exact expanded base committed above.
+             UUID compactDoc=db.createDocument();db.reserve(compactDoc,1);
+             Row dot=new Row(1,0,0,1,48);le(dot.raw).putFloat(24,.8f);
+             db.commit(compactDoc,0,1,1,1,w->SpanSqliteHostTest.insert(w,dot,0));
+             try(DocumentDatabase.SpanReview review=db.prepareSpanReview(derived.toFile(),compactDoc,()->false)){
+                 warmCoverage(review,compactDoc);
+                 coldMoving(review,compactDoc);
+             }
         }finally{cleanup(root);}
     }
 }

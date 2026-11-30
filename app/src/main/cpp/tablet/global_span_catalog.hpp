@@ -195,7 +195,7 @@ class GlobalCatalog {
         file_.publish(s);tail_=tail;identity_=identity;updating_=false;stats_.ready=1;stats_.baseRows=groups_;
     }
     template<class Stop,class Emit> void visit(uint64_t page,spatial::Window window,Work& work,Stop& stop,Emit& emit,int expected=-1){
-        stopped(stop());if(++work.pages>spatial::diskLimit/spatial::pageBytes)throw Failure::Capacity;auto n=read(page,work,expected);
+        stopped(stop());if(++work.pages>diskPages_)throw Failure::Capacity;auto n=read(page,work,expected);
         for(uint32_t i=0;i<n.count;++i){stopped(stop());++work.tests;const auto& g=n.rows[i];if(!window.hits(g.box))continue;
             if(n.level)visit(uint64_t(g.id),window,work,stop,emit,int(n.level)-1);else emit(g);}
     }
@@ -211,7 +211,7 @@ public:
     // Allocate request-owned hit storage against the same index scratch ledger.
     using QueryRows=std::vector<Group,spatial::Alloc<Group>>;
     QueryRows queryRows(size_t n){QueryRows out{spatial::Alloc<Group>(budget_)};out.resize(n);return out;}
-    explicit GlobalCatalog(spatial::Stats& stats,spatial::PageBacking& backing,bool(*admits)(size_t)=nullptr,uint64_t ram=spatial::ramLimit,uint64_t disk=spatial::diskLimit):stats_(stats),budget_{stats,admits,ram},file_(stats,std::min(disk,spatial::diskLimit),&backing),order_(file_,budget_,stats.order),diskPages_(std::min(disk,spatial::diskLimit)/spatial::pageBytes){}
+    explicit GlobalCatalog(spatial::Stats& stats,spatial::PageBacking& backing,bool(*admits)(size_t)=nullptr,uint64_t ram=spatial::ramLimit,uint64_t disk=spatial::diskLimit):stats_(stats),budget_{stats,admits,ram},file_(stats,std::min(disk,spatial::maxIndexBytes),&backing),order_(file_,budget_,stats.order),diskPages_(std::min(disk,spatial::maxIndexBytes)/spatial::pageBytes){}
     GlobalCatalog(const GlobalCatalog&)=delete;GlobalCatalog& operator=(const GlobalCatalog&)=delete;
     ~GlobalCatalog(){reset();}
     bool ready()const noexcept{return identity_.has_value()&&!updating_;}
@@ -252,7 +252,7 @@ public:
     }
     template<class Stop> bool open(const Identity& identity,Stop& stop,const CatalogProof* expected=nullptr)noexcept{
         reset();try{auto s=file_.reopen(identity);if(!s)return false;demand(s->indexKind==2);
-            std::array<uint8_t,spatial::diskLimit/spatial::pageBytes+1> marked{};uint64_t pages=0;Work w{};auto mark=[&](uint64_t page){demand(page&&page<=s->pages&&!marked[page]);marked[page]=1;++pages;};
+            std::vector<uint8_t,spatial::Alloc<uint8_t>> marked(spatial::indexBitmapBytes(s->pages),0,spatial::Alloc<uint8_t>(budget_));uint64_t pages=0;Work w{};auto mark=[&](uint64_t page){demand(page&&page<=s->pages&&spatial::testAndSet(marked,page));++pages;};
             // First walk proves all spatial pages reachable exactly once,
             // checks parent bounds and counts. Then bounded ID windows prove
             // exact canonical ordinal coverage (including duplicate/gap

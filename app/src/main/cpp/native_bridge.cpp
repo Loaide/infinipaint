@@ -36,6 +36,7 @@
 #include "tablet/session.hpp"
 #include "tablet/view_intent.hpp"
 #include "tablet/live_prefix.hpp"
+#include "tablet/vector_live_port.hpp"
 #include <cstring>
 #include "stroke/spline.hpp"
 
@@ -83,11 +84,14 @@ namespace {
     // Reserve the existing 32 MiB transient-coverage lane exactly once, in
     // addition to the 68 MiB streaming reservation, within the unchanged 3R envelope.
     constexpr uint64_t orderedAttachmentLimit=32ull<<20;
-    constexpr uint64_t pagedFixedReserve=(68ull<<20)+orderedAttachmentLimit;
+    // Reserve the worst-case packed page rollback bitmap separately from the
+    // charged index arena. On ordinary documents only the old page count is allocated.
+    constexpr uint64_t pagedFixedReserve=(68ull<<20)+orderedAttachmentLimit+tablet::spatial::indexBitmapLimit;
     std::atomic<uint64_t> orderedAttachmentCharge{0},orderedAttachmentHigh{0};
     std::atomic<uint64_t> orderedRanges{0},orderedFrames{0},orderedAborts{0};
     std::atomic<bool> pagedReserve{false};
     std::atomic<uint64_t> pagedGpuCharge{0},pagedBaseUploadHigh{0},pagedFrameUploadHigh{0};
+    std::atomic<uint64_t> pagedBaseUploadTotal{0},pagedCompactDrawFrames{0};
     std::atomic<uint64_t> pagedUploadDeferrals{0},pagedUploadViolations{0},denseSuffixDeferrals{0},denseLocalEdits{0};
     std::array<std::atomic<uint64_t>,5> pagedFrameCounts{};
     std::atomic<uint64_t> historyCharge{0},queueHigh{0},canonicalCharge{0};
@@ -160,6 +164,7 @@ namespace {
     };
     struct LiveMirror {
         std::array<LivePrefix,3> prefix;
+        tablet::VectorCurvePrefix curves;
         std::shared_ptr<const LiveTail> tail;
         std::shared_ptr<LiveTail> candidate;
         std::array<std::shared_ptr<LiveTail>,3> tailPool;
@@ -189,6 +194,7 @@ namespace {
         uint64_t id=0,tailRevision=0;
         Bounds bounds;
         std::array<LiveMeshView,4> parts;
+        tablet::VectorActiveInk vector;
         float lastX=0,lastY=0,filteredX=0,filteredY=0;
         bool hasLast=false,hasFiltered=false;
         float radiusWorld=1.9f,filteredRadius=1.9f;
@@ -207,6 +213,7 @@ namespace {
         Mesh tailMesh;
         Bounds bounds;
         document::Brush brush;
+        bool vectorOnly=false; // chosen once before capture; reference meshes stay opt-in
         size_t meshAllowance=SIZE_MAX;
         size_t scratchAllowance=SIZE_MAX;
         std::shared_ptr<const document::Ink> sealed;
@@ -285,6 +292,7 @@ namespace {
         float minX = 0, minY = 0, maxX = 0, maxY = 0;
         uint64_t liveId=0;
         double dx=0,dy=0;
+        tablet::VectorActiveInk vector{};
     };
     using Key=document::Id;
     struct Published {
@@ -355,6 +363,10 @@ namespace {
     uint64_t pagedToken=0; // stateMutex + publicationMutex on transition
     tablet::PendingInk<FinishedTrace> pendingInk;
     std::atomic<bool> pagedActive{false};
+    std::atomic<bool> vectorConsumer{false};
+    // Serialized by publicationMutex. Generation invalidates resource-loss
+    // proofs; a single reader ticket bounds retained live snapshots.
+    uint64_t vectorGeneration=0,vectorTicket=0,vectorReader=0;
     std::atomic<uint64_t> pagedContext{0};
     std::atomic<size_t> pagedQueueCharge{0};
     std::atomic<uint64_t> pagedSceneStamp{0};
@@ -742,6 +754,15 @@ namespace {
     GLuint program = 0;
     GLuint buffer = 0;
     GLuint fullscreenBuffer = 0; // immutable, owned by the current EGL context
+    struct CompactProgram {
+        GLuint name=0;
+        GLint pos=-1,local=-1,len=-1,radius=-1,dir=-1,color=-1;
+        GLint screen=-1,pan=-1,zoom=-1,bands=-1,palette=-1,mode=-1,resolve=-1;
+        bool attempted=false;
+    } compactProgram;
+#ifdef IP_REPLAY_TEST
+    bool forceCompactReference=false;
+#endif
 
     GLint positionLoc = -1;
     GLint localLoc = -1;
@@ -771,6 +792,10 @@ attribute vec2 aDir;
 uniform vec2 uScreen;
 uniform vec2 uCameraPan;
 uniform float uCameraZoom;
+#ifdef IP_COMPACT_INK
+attribute float aColor;
+varying highp float vColor;
+#endif
 uniform bool uResolve;
 
 varying vec2 vLocal;
@@ -778,6 +803,9 @@ varying float vLength;
 varying vec2 vRadius;
 
 void main() {
+#ifdef IP_COMPACT_INK
+    vColor=aColor;
+#endif
     if(uResolve) { gl_Position=vec4(aPos,0.0,1.0); return; }
     // Expand the segment on the GPU at the CURRENT zoom. Avoid the old
     // min-zoom world-space padding that produced gigantic overdraw when
@@ -810,6 +838,15 @@ precision highp float;
 precision mediump float;
 #endif
 
+#ifdef IP_COMPACT_INK
+#ifndef GL_FRAGMENT_PRECISION_HIGH
+#error Compact ink requires highp fragment arithmetic
+#endif
+varying highp float vColor;
+uniform bool uBands;
+uniform bool uCompact;
+uniform highp vec4 uPalette[64];
+#endif
 uniform vec4 uColor;
 uniform bool uResolve;
 uniform float uBand;
@@ -841,6 +878,18 @@ void main() {
         d
     );
 
+#ifdef IP_COMPACT_INK
+    if(uCompact) {
+        if(uBands) {
+            float band=floor(a*16.0+0.5);
+            if(a<band*0.0625-0.03125) band-=1.0;
+            a=band*0.0625;
+        }
+        vec4 paint=uPalette[int(floor(vColor+0.5))];
+        gl_FragColor=vec4(paint.rgb,a*paint.a);
+        return;
+    }
+#endif
     if(uBand>0.0 && a<uBand-0.03125) discard;
     gl_FragColor=vec4(0.0,0.0,0.0,(uBand>0.0?uBand:a)*uColor.a);
 }
@@ -850,11 +899,14 @@ void main() {
 // Shader compilation
 // --------------------------------------------------
 
-    GLuint compile(GLenum type, const char* source) {
+    GLuint compile(GLenum type, const char* source, bool compact=false) {
 
         GLuint shader = glCreateShader(type);
 
-        glShaderSource(shader, 1, &source, nullptr);
+        if(compact){
+            const char* sources[]={"#define IP_COMPACT_INK 1\n",source};
+            glShaderSource(shader,2,sources,nullptr);
+        }else glShaderSource(shader,1,&source,nullptr);
         glCompileShader(shader);
 
         GLint ok = 0;
@@ -1018,6 +1070,17 @@ void main() {
             // two point streams, knots, attributes and Hermite segment data).
             if(t.scratchAllowance!=SIZE_MAX && t.input.raw_samples().size()+1>t.scratchAllowance/640)
                 return core::Error{core::ErrorCode::ResourceLimit,"Stroke scratch budget"};
+            if(t.vectorOnly) {
+                // InputProcessor already reserved its raw/clean arrays. Reserve
+                // canonical pending credit and immutable curve pages, NOT meshes.
+                if(t.meshAllowance<sizeof(document::Ink)+sizeof(FinishedTrace)||
+                   t.input.raw_samples().capacity()>(t.meshAllowance-sizeof(document::Ink)-sizeof(FinishedTrace))/sizeof(input::RawInputPoint))
+                    return core::Error{core::ErrorCode::ResourceLimit,"Pending canonical ink budget"};
+                if(moving&&!t.input.clean_samples().empty())t.mirror->curves.reserve(2);
+                if(!admits(0,t.input.raw_samples().size()+1))
+                    return core::Error{core::ErrorCode::ResourceLimit,"Live vector budget"};
+                return t.spline.append({c.position,c.timestamp,c.pressure,c.tilt_x,c.tilt_y,c.speed});
+            }
             constexpr size_t maxPart=(maxSteps+1)*6;
             const auto stableExtra=moving && !t.input.clean_samples().empty()?2*maxPart+12:12;
             if(t.meshAllowance!=SIZE_MAX) {
@@ -1039,6 +1102,7 @@ void main() {
             if(t.mirror) {
                 auto& m=*t.mirror;
                 m.prefix[0].reserve(18); m.prefix[1].reserve(24); m.prefix[2].reserve(stableExtra);
+                if(pagedActive.load()&&moving&&!t.input.clean_samples().empty())m.curves.reserve(2);
                 m.candidate.reset();
                 if(moving && !t.input.clean_samples().empty()) m.prepareTail();
                 const auto bytes=(t.rawMesh.capacity()+t.cleanMesh.capacity()+t.stableMesh.capacity())*sizeof(Vertex);
@@ -1057,7 +1121,7 @@ void main() {
     // Build the next small handle packet outside the publication lock.
     void publishLive(Trace& t) noexcept {
         auto& m=*t.mirror;
-        m.prefix[0].extend(t.rawMesh);m.prefix[1].extend(t.cleanMesh);m.prefix[2].extend(t.stableMesh);
+        if(!t.vectorOnly){m.prefix[0].extend(t.rawMesh);m.prefix[1].extend(t.cleanMesh);m.prefix[2].extend(t.stableMesh);}
         if(m.candidate) {
             assert(t.tailMesh.size()<=m.candidate->values.size());
             std::copy(t.tailMesh.begin(),t.tailMesh.end(),m.candidate->values.begin());
@@ -1079,6 +1143,19 @@ void main() {
             q.maxX=std::max(q.maxX,std::max(next.lastX,next.filteredX)+pad);
             q.minY=std::min(q.minY,std::min(next.lastY,next.filteredY)-pad);
             q.maxY=std::max(q.maxY,std::max(next.lastY,next.filteredY)+pad);
+        }
+        // Future backends consume the same authoritative cached curves,
+        // without inspecting expanded GLES vertices or refitting history.
+        if(pagedActive.load()){
+            const size_t stable=t.spline.stable_segment_count();
+            while(m.curves.size()<stable)m.curves.append(t.spline.curveSpan(m.curves.size()));
+            next.vector.id=t.gpuId;next.vector.brush=t.brush;next.vector.stable=m.curves.view();
+            next.vector.tailRevision=t.tailRevision;
+            if(stable<t.spline.segment_count())next.vector.tail=t.spline.curveSpan(stable);
+            if(!t.input.raw_samples().empty()){
+                next.vector.raw=t.input.raw_samples().back();next.vector.filtered=t.input.clean_samples().back();next.vector.hasPoint=true;
+                next.vector.rawPeak=t.rawPeak;next.vector.filteredPeak=t.cleanPeak;
+            }
         }
         // Swap, then release obsolete handles outside the port.
         {std::lock_guard guard(publicationMutex);std::swap(next,publishedLive);++livePublicationSequence;}
@@ -1137,13 +1214,31 @@ void main() {
         glDrawArrays(GL_TRIANGLES,0,3);
     }
 
-    struct Part { GLuint vbo; GLsizei count; GLint first=0; };
+    namespace compactInk=tablet::spans;
+    void bindCompactAttributes(size_t first,GLint pos,GLint local,GLint len,GLint radius,GLint dir,GLint color=-1) {
+        using C=compactInk::CompactChordVertex;
+        const auto base=first*sizeof(compactInk::CompactChord);
+        auto attr=[&](GLint location,GLint n,GLenum type,size_t offset){
+            glVertexAttribPointer(GLuint(location),n,type,GL_FALSE,sizeof(C),reinterpret_cast<const void*>(base+offset));
+        };
+        attr(pos,2,GL_FLOAT,offsetof(C,x));attr(local,2,GL_BYTE,offsetof(C,u));
+        attr(len,1,GL_FLOAT,offsetof(C,len));attr(radius,2,GL_FLOAT,offsetof(C,radius));attr(dir,2,GL_FLOAT,offsetof(C,dirX));
+        if(color>=0)attr(color,1,GL_UNSIGNED_BYTE,offsetof(C,paletteIndex));
+    }
+    void drawCompactIndices(size_t count,size_t total) {
+        glDrawElements(GL_TRIANGLES,GLsizei(count*6),GL_UNSIGNED_SHORT,
+                       reinterpret_cast<const void*>(total*sizeof(compactInk::CompactChord)));
+    }
+    struct Part { GLuint vbo; GLsizei count; GLint first=0; size_t compactTotal=0; };
     // GL-thread only; a layer is either a completed mesh or stable/tail/tip.
     std::array<Part,3> parts{};
     size_t partCount=0;
     void drawCached(GLuint vbo, GLsizei count, float, float, float,GLint first=0) {
         if (!program || !vbo || count <= 0) return;
         parts.at(partCount++)={vbo,count,first};
+    }
+    void drawCachedCompact(GLuint vbo,size_t first,size_t total) {
+        if(program&&vbo&&first<total)parts.at(partCount++)={vbo,6,GLint(first),total};
     }
 
     template<class Gather>
@@ -1174,9 +1269,16 @@ void main() {
         for(int k=1;k<=passes;++k) {
             glUniform1f(bandLoc,maxCoverage?0.f:k/16.f);
             for(size_t i=0;i<partCount;++i) {
-                glBindBuffer(GL_ARRAY_BUFFER,parts[i].vbo);
-                bindAttributes();
-                glDrawArrays(GL_TRIANGLES,parts[i].first,parts[i].count);
+                const auto& part=parts[i];glBindBuffer(GL_ARRAY_BUFFER,part.vbo);
+                if(part.compactTotal){
+                    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,part.vbo);
+                    bindCompactAttributes(size_t(part.first),positionLoc,localLoc,lengthLoc,radiusLoc,directionLoc);
+                    drawCompactIndices(1,part.compactTotal);
+                    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,0);
+                }else {
+                    bindAttributes();
+                    glDrawArrays(GL_TRIANGLES,part.first,part.count);
+                }
                 ++frameDrawCalls;
             }
         }
@@ -1190,6 +1292,72 @@ void main() {
         ++frameDrawCalls;
         glUniform1i(resolveLoc,0);
         glDisable(GL_SCISSOR_TEST);
+    }
+    bool prepareCompactProgram() {
+#ifdef IP_REPLAY_TEST
+        if(forceCompactReference)return false;
+#endif
+        auto& p=compactProgram;
+        if(p.attempted)return p.name!=0;
+        p.attempted=true;
+        for(auto param:{GL_RED_BITS,GL_GREEN_BITS,GL_BLUE_BITS,GL_ALPHA_BITS,GL_SAMPLE_BUFFERS,GL_FRAMEBUFFER_BINDING}){
+            GLint value=-1;glGetIntegerv(param,&value);
+            if(value!=(param==GL_SAMPLE_BUFFERS||param==GL_FRAMEBUFFER_BINDING?0:8))return false;
+        }
+        const auto vertex=compile(GL_VERTEX_SHADER,vs,true);
+        const auto fragment=compile(GL_FRAGMENT_SHADER,fs,true);
+        if(vertex&&fragment){
+            p.name=glCreateProgram();glAttachShader(p.name,vertex);glAttachShader(p.name,fragment);
+            glLinkProgram(p.name);GLint linked=0;glGetProgramiv(p.name,GL_LINK_STATUS,&linked);
+            if(!linked){glDeleteProgram(p.name);p.name=0;}
+        }
+        if(vertex)glDeleteShader(vertex);
+        if(fragment)glDeleteShader(fragment);
+        if(!p.name)return false;
+        p.pos=glGetAttribLocation(p.name,"aPos");p.local=glGetAttribLocation(p.name,"aLocal");
+        p.len=glGetAttribLocation(p.name,"aLength");p.radius=glGetAttribLocation(p.name,"aRadius");
+        p.dir=glGetAttribLocation(p.name,"aDir");p.color=glGetAttribLocation(p.name,"aColor");
+        p.screen=glGetUniformLocation(p.name,"uScreen");p.pan=glGetUniformLocation(p.name,"uCameraPan");
+        p.zoom=glGetUniformLocation(p.name,"uCameraZoom");p.bands=glGetUniformLocation(p.name,"uBands");p.palette=glGetUniformLocation(p.name,"uPalette[0]");p.mode=glGetUniformLocation(p.name,"uCompact");p.resolve=glGetUniformLocation(p.name,"uResolve");
+        if(p.pos<0||p.local<0||p.len<0||p.radius<0||p.dir<0||p.color<0||
+           p.screen<0||p.pan<0||p.zoom<0||p.bands<0||p.palette<0||p.mode<0||p.resolve<0){glDeleteProgram(p.name);p.name=0;}
+        return p.name!=0;
+    }
+    void drawCompactRun(const compactInk::ViewportStamp& m,GLuint vbo,size_t total,size_t first,size_t end,
+                        const compactInk::ViewportVector<compactInk::CompactPaintRun>& runs) {
+        const auto& p=compactProgram;
+        const std::array<GLint,5> old{positionLoc,localLoc,lengthLoc,radiusLoc,directionLoc};
+        const std::array<GLint,6> ink{p.pos,p.local,p.len,p.radius,p.dir,p.color};
+        for(auto i:old)glDisableVertexAttribArray(GLuint(i));
+        for(auto i:ink)glEnableVertexAttribArray(GLuint(i));
+        glUseProgram(p.name);glUniform2f(p.screen,float(width),float(height));
+        glUniform2f(p.pan,float(m.x),float(m.y));glUniform1f(p.zoom,float(m.zoom));glUniform1i(p.bands,!maxCoverage);glUniform1i(p.mode,1);glUniform1i(p.resolve,0);
+        glDisable(GL_SCISSOR_TEST);glEnable(GL_BLEND);glBlendEquation(GL_FUNC_ADD);
+        // The base starts with alpha=1. Submit the same coverage*opacity
+        // expression to fixed-function blending, without a second software
+        // rounding. The host oracle checks actual RGBA8 parity; device
+        // parity still requires verification on the target GLES driver.
+        glBlendFuncSeparate(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA,GL_ZERO,GL_ONE);
+        glBindBuffer(GL_ARRAY_BUFFER,vbo);glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,vbo);
+        // Runs are immutable. A pending erase may cut a hole in a run;
+        // retain the original palette slots and split only its index range.
+        auto run=std::upper_bound(runs.begin(),runs.end(),first,
+            [](size_t i,const auto& r){return i<r.first;});
+        if(run!=runs.begin())--run;
+        for(;run!=runs.end()&&run->first<end;++run){
+            const size_t start=std::max(first,size_t(run->first));
+            const size_t stop=std::min(end,size_t(run->first)+run->count);
+            if(start>=stop)continue;
+            static_assert(compactInk::compactPaletteSlots==64);
+            glUniform4fv(p.palette,GLsizei(run->used),run->palette[0].data());
+            bindCompactAttributes(start,p.pos,p.local,p.len,p.radius,p.dir,p.color);
+            drawCompactIndices(stop-start,total);++frameDrawCalls;
+        }
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,0);
+        for(auto i:ink)glDisableVertexAttribArray(GLuint(i));
+        for(auto i:old)glEnableVertexAttribArray(GLuint(i));
+        glUseProgram(program);bindAttributes();
+        glBlendFuncSeparate(GL_DST_ALPHA,GL_ONE_MINUS_DST_ALPHA,GL_ONE,GL_ZERO);
     }
 
     // Exact ordered composition into a private, single-camera transient
@@ -1750,6 +1918,90 @@ void main() {
 
 } // namespace
 
+namespace engine::tablet {
+VectorLiveCharge::VectorLiveCharge(size_t n):bytes(n){
+    if(!admits(0,0,n))throw std::bad_alloc{};
+    peak(livePublicationHigh,livePublicationBytes.fetch_add(n)+n);
+}
+VectorLiveCharge::~VectorLiveCharge(){livePublicationBytes.fetch_sub(bytes);}
+static VectorLiveFrame vectorLiveLocked(){
+    auto pending=pendingInk.snapshot();VectorLiveFrame frame{};
+    frame.doc=pending.doc;frame.scene=pending.scene;frame.base=pending.base;frame.visible=pending.visible;
+    frame.barrier=pending.barrier;frame.sequence=livePublicationSequence;frame.active=publishedLive.vector;frame.count=pending.count;
+    for(size_t i=0;i<pending.count;++i){const auto& r=pending.rows[i];
+        frame.changes[i]={r.id,r.revision,r.shape?r.shape->record:nullptr,r.deleted,r.clear,r.shape?r.shape->vector:VectorActiveInk{}};
+    }
+    return frame;
+}
+std::optional<VectorLiveFrame> tryVectorLiveFrame(){
+    std::unique_lock lock(publicationMutex,std::try_to_lock);
+    if(!lock.owns_lock()||!pagedActive.load()||vectorConsumer.load())return {};
+    return vectorLiveLocked();
+}
+bool VectorBaseStamp::covers(const ViewIntent& v) const noexcept{
+    if(!std::isfinite(left)||!std::isfinite(top)||!std::isfinite(right)||!std::isfinite(bottom)||
+       !std::isfinite(v.x)||!std::isfinite(v.y)||!(v.zoom>0)||!std::isfinite(v.zoom)||v.width<=0||v.height<=0)return false;
+    // Preserve the existing v1 domain: include both exact and quantized
+    // camera windows until the precision milestone replaces the mapping.
+    const double fx=float(v.x),fy=float(v.y),fz=float(v.zoom);
+    const double x1=v.x+v.width/v.zoom,y1=v.y+v.height/v.zoom;
+    const double qx1=fx+v.width/fz,qy1=fy+v.height/fz;
+    return x1>v.x&&y1>v.y&&qx1>fx&&qy1>fy&&
+        left<=std::min(v.x,fx)&&top<=std::min(v.y,fy)&&right>=std::max(x1,qx1)&&bottom>=std::max(y1,qy1);
+}
+bool selectVectorConsumer(bool enabled) noexcept{
+    std::lock_guard state(stateMutex);std::lock_guard publish(publicationMutex);
+    if(pagedActive.load()||!suspended||!live.empty()||vectorReader||vectorGeneration==UINT64_MAX)return false;
+    ++vectorGeneration;vectorConsumer.store(enabled);pagedFrameStatus.store(0);return true;
+}
+uint64_t vectorConsumerGeneration() noexcept{
+    std::lock_guard publish(publicationMutex);return vectorConsumer.load()?vectorGeneration:0;
+}
+bool invalidateVectorConsumer() noexcept{
+    std::lock_guard publish(publicationMutex);
+    if(!vectorConsumer.load()||vectorGeneration==UINT64_MAX)return false;
+    ++vectorGeneration;pagedFrameStatus.store(0);return true;
+}
+bool updateVectorViewport(int w,int h) noexcept{
+    std::lock_guard publish(publicationMutex);
+    if(!vectorConsumer.load()||w<=0||h<=0||w>(1<<24)||h>(1<<24))return false;
+    desiredView.viewport(w,h);pagedFrameStatus.store(0);return true;
+}
+VectorFrameLease::VectorFrameLease(uint64_t ticket,std::shared_ptr<const VectorBaseResource> base,ViewIntent view,VectorLiveFrame live) noexcept:
+    ticket_(ticket),base_(std::move(base)),view_(view),live_(std::move(live)){}
+VectorFrameLease::VectorFrameLease(VectorFrameLease&& other) noexcept:
+    ticket_(std::exchange(other.ticket_,0)),base_(std::move(other.base_)),view_(other.view_),live_(std::move(other.live_)),acknowledged_(other.acknowledged_){}
+VectorFrameLease::~VectorFrameLease(){
+    if(!ticket_)return;
+    // Release payload refs before making the single-reader slot reusable.
+    live_={};base_.reset();std::lock_guard publish(publicationMutex);assert(vectorReader==ticket_);vectorReader=0;
+}
+std::optional<VectorFrameLease> tryVectorFrame(std::shared_ptr<const VectorBaseResource> resource){
+    if(!resource)return {};
+    const auto& base=resource->stamp;
+    std::unique_lock publish(publicationMutex,std::try_to_lock);
+    if(!publish.owns_lock()||!pagedActive.load()||!vectorConsumer.load()||vectorReader||vectorTicket==UINT64_MAX||
+       base.generation!=vectorGeneration||!base.serial||base.scene!=finishedEpoch||base.doc!=sceneDocument||
+       base.revision<0||base.revision>durableFor(base.scene)||base.revision<pagedProofRev)return {};
+    auto view=desiredView.latch();if(!base.covers(view))return {};
+    auto frame=vectorLiveLocked();if(!frame.completeFrom(base.revision))return {};
+    vectorReader=++vectorTicket;return VectorFrameLease(vectorReader,std::move(resource),view,std::move(frame));
+}
+bool VectorFrameLease::acknowledgePresented() noexcept{
+    std::lock_guard publish(publicationMutex);
+    if(!ticket_||acknowledged_||ticket_!=vectorReader||!vectorConsumer.load()||!pagedActive.load()||
+       base().generation!=vectorGeneration||base().doc!=sceneDocument||base().scene!=finishedEpoch||
+       base().revision>durableFor(base().scene)||base().revision<pagedProofRev)return false;
+    // Do not retire against an obsolete mapping: the newer camera may still
+    // require the old base plus suffix. Renderer must acknowledge a complete
+    // acquired view for the latest camera before advancing the base floor.
+    if(desiredView.latch().sequence!=view_.sequence||sceneRevision!=live_.visible)return false;
+    acknowledged_=true;pagedProofDoc=base().doc;pagedProofScene=base().scene;pagedProofRev=base().revision;
+    pagedRelease.store(true);pagedFrameStatus.store(1);return true;
+}
+}
+
+
 // ==================================================
 // JNI interface
 // ==================================================
@@ -1899,6 +2151,9 @@ Java_com_infinipaint_demo_NativeBridge_setCamera(
     const auto old=desiredView.latch();
     const auto z=std::clamp((double)zoom,MIN_ZOOM,MAX_ZOOM);
     if(old.x==panX&&old.y==panY&&old.zoom==z)return;
+    if(vectorConsumer.load()){
+        std::lock_guard publish(publicationMutex);desiredView.publish(panX,panY,z);pagedFrameStatus.store(0);return;
+    }
     desiredView.publish(panX,panY,z);
     if(pagedActive.load())pagedFrameStatus.store(0);
     else planner.request();
@@ -1935,7 +2190,7 @@ static jboolean beginCaptured(jint id,jint tool,tablet::ViewIntent view,int pres
     }
 
     try {
-        if(!readyModel() || suspended || live.count(id)) return JNI_FALSE;
+        if(!readyModel() || suspended || live.count(id)||(vectorConsumer.load()&&!pagedActive.load())) return JNI_FALSE;
         const bool paged=pagedActive.load();
         std::unique_lock edit(livePort.mutex,std::defer_lock);
         document::PagedDocument* owner=nullptr;
@@ -1944,11 +2199,13 @@ static jboolean beginCaptured(jint id,jint tool,tablet::ViewIntent view,int pres
             edit.lock();owner=livePort.live(pagedToken);
             if(!owner||livePort.paused||livePort.stroke||!owner->canAllocate()||!live.empty()||pagedFrameStatus.load()!=1)return JNI_FALSE;
             {std::lock_guard publish(publicationMutex);allowance=std::min(allowance,pendingInk.remaining());}
-            if(allowance<54*sizeof(Vertex)||!admits(54*sizeof(Vertex),1))return JNI_FALSE;
+            const size_t minimum=vectorConsumer.load()?sizeof(document::Ink)+sizeof(FinishedTrace)+sizeof(input::RawInputPoint):54*sizeof(Vertex);
+            if(allowance<minimum||!admits(vectorConsumer.load()?0:minimum,1))return JNI_FALSE;
         } else if(!model->canAllocate() || (persistent && (pendingCount()+2>publicationLimit ||
                     model->canonicalBytes()+1024>canonicalLimit || allowance<54*sizeof(Vertex) || !admits(54*sizeof(Vertex),1))))return JNI_FALSE;
         auto trace=std::make_unique<Trace>(std::move(inputProcessor.value()),std::move(fitter.value()));
         trace->mirror=std::make_unique<LiveMirror>();
+        trace->vectorOnly=paged&&vectorConsumer.load();
         trace->captureView = view;
         trace->strokeRadiusWorld = (float)(1.9 / trace->captureView.zoom);
         trace->meshAllowance=allowance;
@@ -2027,6 +2284,8 @@ Java_com_infinipaint_demo_NativeBridge_sample(
         size_t capacity=raw.capacity();
         if(raw.size()==capacity) capacity=std::min<size_t>(1000000,std::max<size_t>(1,capacity*2));
         const auto bytes=capacity*sizeof(input::RawInputPoint);
+        if(trace.vectorOnly&&(trace.meshAllowance<sizeof(document::Ink)+sizeof(FinishedTrace)||
+           bytes>trace.meshAllowance-sizeof(document::Ink)-sizeof(FinishedTrace)))return JNI_FALSE;
         if(raw.size()==raw.capacity() &&
            !admits((trace.rawMesh.capacity()+trace.cleanMesh.capacity()+trace.stableMesh.capacity())*sizeof(Vertex),
                    raw.size()+1)) return JNI_FALSE;
@@ -2100,7 +2359,7 @@ static bool appendV1(Trace& trace,const input::RawInputPoint& point,double zoom,
     // Immediate ink uses actual input positions.
 
     const auto rawStart=trace.rawMesh.size(),cleanStart=trace.cleanMesh.size(),stableStart=trace.stableMesh.size();
-    addPoint(
+    if(!trace.vectorOnly)addPoint(
             trace.rawPoints,
             trace.rawMesh,
             (float)worldX,
@@ -2119,7 +2378,7 @@ static bool appendV1(Trace& trace,const input::RawInputPoint& point,double zoom,
     trace.deviationMax = std::max(trace.deviationMax, deviation);
     ++trace.deviationCount;
 
-    addPoint(
+    if(!trace.vectorOnly)addPoint(
             trace.cleanPoints,
             trace.cleanMesh,
             (float)c.position.x,
@@ -2130,13 +2389,25 @@ static bool appendV1(Trace& trace,const input::RawInputPoint& point,double zoom,
     const int64_t splineStartNs = profileNs();
     // Tessellate newly stable segments only, when the stable count advances.
     trace.lastRadius=brushRadius(trace,pressure);
-    if(trace.spline.segment_count()!=oldSegments) {
-        buildStable(trace);
-        trace.bounds.include(trace.tailMesh,0);
+    if(trace.vectorOnly){
+        // Match reference pressure-peak semantics without accumulating float
+        // point arrays or tessellating any diagnostic mesh.
+        const auto radius=trace.lastRadius;
+        auto update=[&](const auto& points,float& peakRadius){
+            if(points.size()<2){peakRadius=radius;return;}
+            const auto& a=points[points.size()-2].position;const auto& b=points.back().position;
+            peakRadius=(float(a.x)==float(b.x)&&float(a.y)==float(b.y))?std::max(peakRadius,radius):radius;
+        };
+        update(trace.input.raw_samples(),trace.rawPeak);update(trace.input.clean_samples(),trace.cleanPeak);
+        ++trace.tailRevision;
+    }else{
+        if(trace.spline.segment_count()!=oldSegments) {
+            buildStable(trace);trace.bounds.include(trace.tailMesh,0);
+        }
+        trace.bounds.include(trace.stableMesh,stableStart);
+        trace.bounds.include(trace.rawMesh,rawStart);
+        trace.bounds.include(trace.cleanMesh,cleanStart);
     }
-    trace.bounds.include(trace.stableMesh,stableStart);
-    trace.bounds.include(trace.rawMesh,rawStart);
-    trace.bounds.include(trace.cleanMesh,cleanStart);
     if(telemetry) {
         auditSplineNs.fetch_add(profileNs() - splineStartNs, std::memory_order_relaxed);
         auditStageSamples.fetch_add(1, std::memory_order_relaxed);
@@ -2179,9 +2450,14 @@ Java_com_infinipaint_demo_NativeBridge_end(
             if(!trace.pagedCompletion) {
                 auto shape=std::make_shared<FinishedTrace>();
                 if(!trace.sealed)trace.sealed=std::make_shared<tablet::AdoptAccepted>(trace.input,trace.brush);
-                *shape=finishV1(trace,trace.sealed);trace.pagedCompletion=std::move(shape);
+                if(trace.vectorOnly){
+                    shape->record=trace.sealed;shape->liveId=trace.gpuId;
+                    std::lock_guard published(publicationMutex);shape->vector=publishedLive.vector;
+                }
+                else *shape=finishV1(trace,trace.sealed);
+                trace.pagedCompletion=std::move(shape);
             }
-            const auto bytes=meshBytes(*trace.pagedCompletion);
+            const auto bytes=trace.vectorOnly?sizeof(document::Ink)+sizeof(FinishedTrace)+trace.sealed->samples.capacity()*sizeof(input::RawInputPoint):meshBytes(*trace.pagedCompletion);
             std::lock_guard edit(livePort.mutex);auto* owner=livePort.live(pagedToken);
             if(!owner||!livePort.stroke)return JNI_FALSE;
             const auto revision=owner->root().revision+1;
@@ -2218,7 +2494,8 @@ Java_com_infinipaint_demo_NativeBridge_end(
     } catch(const std::bad_alloc&) { return JNI_FALSE; }
 
     const auto ink=trace.completion;
-    const size_t rawSamples=trace.rawPoints.size()/2, cleanSamples=trace.cleanPoints.size()/2;
+    const size_t rawSamples=trace.vectorOnly?trace.sealed->samples.size():trace.rawPoints.size()/2,
+        cleanSamples=trace.vectorOnly?trace.input.clean_samples().size():trace.cleanPoints.size()/2;
     auto retired=std::move(it->second);
     live.erase(it);
     std::swap(retiredPublication,publishedLive);++livePublicationSequence;
@@ -2396,7 +2673,7 @@ JNIEXPORT jlong JNICALL Java_com_infinipaint_demo_NativeBridge_activatePaged(JNI
         epoch=++finishedEpoch;pagedToken=uint64_t(token);
         // Use a bounded subset of the existing geometry ceiling, not an
         // additional unbounded completed-stroke cache.
-        pendingInk.reset(root.doc,epoch,root.revision,std::min(sceneLimit,tablet::spans::reviewVertexBytes));
+        pendingInk.reset(root.doc,epoch,root.revision,vectorConsumer.load()?canonicalLimit:std::min(sceneLimit,tablet::spans::reviewVertexBytes));
         pagedProofDoc={};pagedProofScene=0;pagedProofRev=-1;
         pagedFrameStatus.store(0);pagedRelease.store(false);pagedQueueCharge.store(0);persistent=true;
         publishedLive={};++livePublicationSequence;
@@ -2477,6 +2754,24 @@ JNIEXPORT jlong JNICALL Java_com_infinipaint_demo_NativeBridge_revision(JNIEnv*,
     return visibleRevision.load();
 }
 #ifdef IP_ORDERED_FRAME_TEST
+// Host witness: actual allocated capacities, not just a vector-mode flag.
+JNIEXPORT jlong JNICALL Java_com_infinipaint_storage_StageAHostTest_vectorMeshBytes(JNIEnv*,jclass){
+    std::lock_guard state(stateMutex);std::lock_guard publish(publicationMutex);
+    size_t bytes=0;
+    for(const auto& [id,t]:live){(void)id;
+        bytes+=(t->rawPoints.capacity()+t->cleanPoints.capacity())*sizeof(float);
+        bytes+=(t->rawMesh.capacity()+t->cleanMesh.capacity()+t->stableMesh.capacity()+t->tailMesh.capacity())*sizeof(Vertex);
+        if(t->mirror){for(const auto& p:t->mirror->prefix)bytes+=p.size()*sizeof(Vertex);
+            for(const auto& p:t->mirror->tailPool)if(p)bytes+=sizeof(LiveTail);
+            if(t->mirror->candidate)bytes+=sizeof(LiveTail);
+        }
+        if(t->completion)for(const auto& m:t->completion->derived)bytes+=m.capacity()*sizeof(Vertex);
+    }
+    auto pending=pendingInk.snapshot();for(size_t i=0;i<pending.count;++i){const auto& shape=pending.rows[i].shape;
+        if(shape)for(const auto* m:{&shape->raw,&shape->clean,&shape->spline})if(*m)bytes+=(*m)->capacity()*sizeof(Vertex);
+    }
+    return jlong(bytes);
+}
 // Host-only real-size allocation probe: both candidate and active attachment
 // owners draw from the same logical transient lane, without relying on RSS.
 JNIEXPORT jlongArray JNICALL Java_com_infinipaint_storage_StageBHostTest_orderedBudgetProbe(JNIEnv* env,jclass){
@@ -2509,7 +2804,7 @@ JNIEXPORT jboolean JNICALL Java_com_infinipaint_storage_StageBHostTest_orderedWh
     try{const auto n=env->GetArrayLength(wire);if(n<jint(sp::batchHeader)||size_t(n)>sp::completeWireBytes)return JNI_FALSE;
         std::vector<uint8_t> bytes(n);env->GetByteArrayRegion(wire,0,n,reinterpret_cast<jbyte*>(bytes.data()));if(env->ExceptionCheck())return JNI_FALSE;
         auto stop=[](){return false;};auto batch=sp::decodeViewportBatch(bytes,orderedReviewStamp.revision,orderedReviewStamp.window(),stop);
-        return orderedReviewFrame.appendWhole(batch)?JNI_TRUE:JNI_FALSE;
+        return !batch.compact&&orderedReviewFrame.appendWhole(batch)?JNI_TRUE:JNI_FALSE;
     }catch(...){return JNI_FALSE;}
 }
 JNIEXPORT void JNICALL Java_com_infinipaint_storage_StageBHostTest_orderedExchangeReset(JNIEnv*,jclass){
@@ -2541,11 +2836,12 @@ JNIEXPORT jlongArray JNICALL Java_com_infinipaint_storage_StageBHostTest_ordered
 #endif
 JNIEXPORT jlongArray JNICALL Java_com_infinipaint_demo_NativeBridge_pagedMetrics(JNIEnv* env,jclass){
     // Logical bytes and frame attempts, not physical driver memory/presents.
-    const std::array<jlong,20> a{jlong(pagedReserve.load()?pagedFixedReserve:0),jlong(pagedGpuCharge.load()),
+    const std::array<jlong,22> a{jlong(pagedReserve.load()?pagedFixedReserve:0),jlong(pagedGpuCharge.load()),
         jlong(pagedBaseUploadHigh.load()),jlong(pagedFrameUploadHigh.load()),
         jlong(pagedFrameCounts[0].load()),jlong(pagedFrameCounts[1].load()),jlong(pagedFrameCounts[2].load()),
         jlong(pagedFrameCounts[3].load()),jlong(pagedFrameCounts[4].load()),
-        jlong(tablet::spans::viewportAllocated.load()),jlong(tablet::spans::viewportAllocationHigh.load()),jlong(orderedAttachmentCharge.load()),jlong(orderedAttachmentHigh.load()),jlong(orderedRanges.load()),jlong(orderedFrames.load()),jlong(orderedAborts.load()),jlong(pagedUploadDeferrals.load()),jlong(pagedUploadViolations.load()),jlong(denseSuffixDeferrals.load()),jlong(denseLocalEdits.load())};
+        jlong(tablet::spans::viewportAllocated.load()),jlong(tablet::spans::viewportAllocationHigh.load()),jlong(orderedAttachmentCharge.load()),jlong(orderedAttachmentHigh.load()),jlong(orderedRanges.load()),jlong(orderedFrames.load()),jlong(orderedAborts.load()),jlong(pagedUploadDeferrals.load()),jlong(pagedUploadViolations.load()),jlong(denseSuffixDeferrals.load()),jlong(denseLocalEdits.load()),
+        jlong(pagedBaseUploadTotal.load(std::memory_order_relaxed)),jlong(pagedCompactDrawFrames.load(std::memory_order_relaxed))};
     auto out=env->NewLongArray(a.size());if(out)env->SetLongArrayRegion(out,0,a.size(),a.data());return out;
 }
 JNIEXPORT jlongArray JNICALL Java_com_infinipaint_demo_NativeBridge_memory(JNIEnv* env,jclass) {
@@ -2671,6 +2967,8 @@ int ipTestAdvanceViewport(size_t budget,size_t* uploaded) {
     return int(progress);
 }
 void ipTestCancelViewport() {reviewExchange.cancel();}
+void ipTestForceCompactReference(bool value) {forceCompactReference=value;}
+size_t ipTestViewportDrawCalls() {return frameDrawCalls;}
 // Explicit frame intent, not the active batch's camera. Reusing a contained
 // window redraws with the *target* mapping. A miss must not touch pixels.
 bool ipTestRenderViewportFor(uint64_t documentId,int64_t revision,uint64_t scene,uint64_t camera,uint64_t context,
@@ -2678,13 +2976,15 @@ bool ipTestRenderViewportFor(uint64_t documentId,int64_t revision,uint64_t scene
     namespace sp=tablet::spans;
     const sp::ViewportStamp target{0,documentId,scene,camera,context,revision,x,y,zoom,width,height};
     if(!program||!buffer||glGetError()!=GL_NO_ERROR)return false;
-    return reviewGpu.drawCovered(target,[&](const sp::ViewportStamp& v,GLuint vbo,const sp::ViewportVector<sp::BatchStroke>& strokes){
+    frameDrawCalls=0;
+    return reviewGpu.drawCovered(target,[&](const sp::ViewportStamp& v,GLuint vbo,const sp::ViewportVector<sp::BatchStroke>& strokes,bool compact,const sp::ViewportVector<sp::CompactPaintRun>& runs){
         glDisable(GL_SCISSOR_TEST);glColorMask(GL_TRUE,GL_TRUE,GL_TRUE,GL_TRUE);
         glClearColor(.025f,.055f,.09f,1.f);glClear(GL_COLOR_BUFFER_BIT);glUseProgram(program);
         glUniform2f(screenLoc,float(width),float(height));glUniform2f(cameraPanLoc,float(v.x),float(v.y));glUniform1f(cameraZoomLoc,float(v.zoom));
-        for(const auto& s:strokes){auto a=s.rgba;
+        if(compact&&!strokes.empty()&&prepareCompactProgram())drawCompactRun(v,vbo,strokes.size(),0,strokes.size(),runs);
+        else for(size_t i=0;i<strokes.size();++i){const auto& s=strokes[i];auto a=s.rgba;
             coverageLayer({s.box.minX,s.box.minY,s.box.maxX,s.box.maxY},v.x,v.y,v.zoom,a[0],a[1],a[2],
-                [&]{drawCached(vbo,GLsizei(s.count),a[0],a[1],a[2],GLint(s.firstVertex));},a[3]);}
+                [&]{if(compact)drawCachedCompact(vbo,i,strokes.size());else drawCached(vbo,GLsizei(s.count),a[0],a[1],a[2],GLint(s.firstVertex));},a[3]);}
         glBindBuffer(GL_ARRAY_BUFFER,0);return glGetError()==GL_NO_ERROR;
     });
 }
@@ -2812,6 +3112,7 @@ Java_com_infinipaint_demo_NativeBridge_resizeViewport(
         jint h
 ) {
 
+    if(vectorConsumer.load()){(void)tablet::updateVectorViewport(w,h);return;}
     width = std::max(1, (int)w);
     height = std::max(1, (int)h);
     desiredView.viewport(width,height);
@@ -2822,6 +3123,7 @@ Java_com_infinipaint_demo_NativeBridge_resizeViewport(
 
 JNIEXPORT void JNICALL
 Java_com_infinipaint_demo_NativeBridge_contextCreated(JNIEnv*, jclass) {
+    if(vectorConsumer.load())return; // future consumer owns its own surface generation
     const auto context=pagedContext.fetch_add(1)+1;
 #ifdef IP_ORDERED_FRAME_TEST
     orderedReviewFrame.forget();orderedReviewBoundary={};orderedReviewStamp={};orderedReviewGpu.contextLost(tablet::spans::streamedViewportExchange(),context);orderedReviewTicket={};orderedReviewRange=orderedReviewUploaded=0;
@@ -2843,6 +3145,7 @@ Java_com_infinipaint_demo_NativeBridge_contextCreated(JNIEnv*, jclass) {
     program = 0;
     buffer = 0;
     fullscreenBuffer = 0;
+    compactProgram={};
 
     GLuint vertexShader =
             compile(GL_VERTEX_SHADER, vs);
@@ -3040,7 +3343,7 @@ static void renderPagedFrame(jint mode) {
             }
             overlay=lastOverlay;view=desiredView.latch();view.x=lastMapping.x;view.y=lastMapping.y;view.zoom=lastMapping.zoom;
         }else{
-            if(!pagedActive.load()){clearFrame();publicationRetry=true;return;}
+            if(!pagedActive.load()||vectorConsumer.load()){publicationRetry=true;return;}
             overlay=pendingInk.snapshot();active=publishedLive;view=desiredView.latch();
         }
     }
@@ -3123,6 +3426,7 @@ static void renderPagedFrame(jint mode) {
     }else if(progress==Progress::Committed){retireDenseIncoming();retireDenseActive();}
     else if(progress==Progress::Failed||progress==Progress::Obsolete)retireDenseIncoming();
     frameUploadBytes+=uploaded;peak(pagedBaseUploadHigh,uploaded);
+    if(uploaded)pagedBaseUploadTotal.fetch_add(uploaded,std::memory_order_relaxed);
     peak(gpuHigh,gpuRequested.load()+pagedGpuCharge.load());
     if(progress==Progress::Pending)publicationRetry=true;
     const bool released=progress==Progress::Committed||progress==Progress::Obsolete||progress==Progress::Failed||progress==Progress::OrderedRange||progress==Progress::OrderedCommitted;
@@ -3156,7 +3460,7 @@ static void renderPagedFrame(jint mode) {
         // Do not announce an old scene as current after a concurrent switch.
         std::unique_lock publish(publicationMutex,std::try_to_lock);
         if(!publish.owns_lock()){publicationRetry=true;return;}
-        if(!pagedActive.load()||finishedEpoch!=overlay.scene){publicationRetry=true;return;}
+        if(!pagedActive.load()||vectorConsumer.load()||finishedEpoch!=overlay.scene){publicationRetry=true;return;}
         if(value==1&&(sceneRevision!=overlay.visible||desiredView.latch().sequence!=view.sequence)){
             publicationRetry=true;value=2;
         }
@@ -3206,14 +3510,34 @@ static void renderPagedFrame(jint mode) {
         }catch(const std::bad_alloc&){clearFrame();status(4);return;}
         if(!liveReady){++pagedUploadDeferrals;publicationRetry=true;}
     }
-    const auto drawScene=[&](const sp::ViewportStamp& m,GLuint vbo,const sp::ViewportVector<sp::BatchStroke>& strokes){
+    bool compactDrawn=false;
+    const auto drawScene=[&](const sp::ViewportStamp& m,GLuint vbo,const sp::ViewportVector<sp::BatchStroke>& strokes,bool compact,const sp::ViewportVector<sp::CompactPaintRun>& runs){
         if(dense&&!display.clearsBase(base.stamp.revision)){if(!pagedDenseActive.present(base.stamp)){retireDenseActive();return false;}}
         else clearFrame();
         glUseProgram(program);glUniform2f(screenLoc,float(width),float(height));
         glUniform2f(cameraPanLoc,float(m.x),float(m.y));glUniform1f(cameraZoomLoc,float(m.zoom));
-        for(const auto& r:strokes){if(display.erased(r.id,base.stamp.revision))continue;const auto a=r.rgba;
-            coverageLayer({r.box.minX,r.box.minY,r.box.maxX,r.box.maxY},m.x,m.y,m.zoom,a[0],a[1],a[2],
-                [&]{drawCached(vbo,GLsizei(r.count),a[0],a[1],a[2],GLint(r.firstVertex));},a[3]);}
+        if(!strokes.empty()&&!display.clearsBase(base.stamp.revision)){
+            if(compact&&prepareCompactProgram()){
+                auto submit=[&](size_t first,size_t end){
+                    drawCompactRun(m,vbo,strokes.size(),first,end,runs);compactDrawn=true;
+                };
+                bool hasDeletions=false;
+                for(size_t i=0;i<display.count;++i)hasDeletions|=display.rows[i].revision>base.stamp.revision&&bool(display.rows[i].deleted);
+                if(!hasDeletions)submit(0,strokes.size());
+                else {
+                    // The normal warm frame never scans the batch. A bounded
+                    // unmerged erase suffix cuts holes without reordering.
+                    size_t start=0;
+                    for(size_t i=0;i<strokes.size();++i)if(display.erased(strokes[i].id,base.stamp.revision)){
+                        if(start<i)submit(start,i);
+                        start=i+1;
+                    }
+                    if(start<strokes.size())submit(start,strokes.size());
+                }
+            }else for(size_t i=0;i<strokes.size();++i){const auto& r=strokes[i];if(display.erased(r.id,base.stamp.revision))continue;const auto a=r.rgba;
+                coverageLayer({r.box.minX,r.box.minY,r.box.maxX,r.box.maxY},m.x,m.y,m.zoom,a[0],a[1],a[2],
+                    [&]{if(compact)drawCachedCompact(vbo,i,strokes.size());else drawCached(vbo,GLsizei(r.count),a[0],a[1],a[2],GLint(r.firstVertex));},a[3]);}
+        }
         for(size_t i=0;i<display.count;++i){const auto& r=display.rows[i];if(!eligible(r))continue;auto& cached=gpuFinished.at(r.id);const auto a=cached.rgba;
             coverageLayer({cached.minX,cached.minY,cached.maxX,cached.maxY},m.x,m.y,m.zoom,a[0],a[1],a[2],
                 [&]{drawCached(cached.vbo[2],cached.count[2],a[0],a[1],a[2]);},a[3]);}
@@ -3236,14 +3560,16 @@ static void renderPagedFrame(jint mode) {
         glBindBuffer(GL_ARRAY_BUFFER,0);return glGetError()==GL_NO_ERROR;
     };
     const sp::ViewportVector<sp::BatchStroke> noStrokes;
-    const bool ok=dense?drawScene(mapping,0,noStrokes):pagedGpu.drawCovered(mapping,drawScene);
+    const sp::ViewportVector<sp::CompactPaintRun> noRuns;
+    const bool ok=dense?drawScene(mapping,0,noStrokes,false,noRuns):pagedGpu.drawCovered(mapping,drawScene);
     if(!ok){clearFrame();status(4);return;}
+    if(compactDrawn)pagedCompactDrawFrames.fetch_add(1,std::memory_order_relaxed);
     lastOverlay=display;lastMapping=mapping;lastBaseSerial=base.serial;
     // The GL proof retires overlays only after a completed base has actually
     // rendered; a canonical acknowledgement alone cannot erase visible ink.
     {
         std::unique_lock publish(publicationMutex,std::try_to_lock);
-        if(publish.owns_lock()&&pagedActive.load()&&finishedEpoch==overlay.scene&&base.stamp.revision>=pagedProofRev){
+        if(publish.owns_lock()&&pagedActive.load()&&!vectorConsumer.load()&&finishedEpoch==overlay.scene&&base.stamp.revision>=pagedProofRev){
             if(pagedProofRev!=base.stamp.revision||pagedProofScene!=overlay.scene){pagedProofDoc=overlay.doc;pagedProofScene=overlay.scene;pagedProofRev=base.stamp.revision;pagedRelease.store(true);}
         }else if(!publish.owns_lock())publicationRetry=true;
     }
@@ -3259,6 +3585,7 @@ Java_com_infinipaint_demo_NativeBridge_render(
         jint mode
 ) {
 
+    if(vectorConsumer.load(std::memory_order_acquire))return; // never feed vector-only ink to GLES
     if(pagedActive.load(std::memory_order_acquire)){
         wasPagedGl=true;renderPagedFrame(mode);
         peak(pagedFrameUploadHigh,frameUploadBytes);

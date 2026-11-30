@@ -79,4 +79,26 @@ static void dense(){Temp t;NativePageBacking b(t.path);Stats s;GlobalCatalog c(s
     auto old=rows(n/2,1),next=rows(n/2,2,.25f);auto edit=[&](auto& e){e.replace({n/2,1,72,old},{n/2,2,72,next});};auto prior=b.writes;check(c.edit(identity(1),identity(2),n,noStop,edit)&&b.writes-prior<64,"native dense local edit");c.reset();check(c.open(identity(2),noStop),"native dense edited reopen");query(c,identity(2),n/2,next[0]);
     check(b.peakReserved<=diskLimit&&b.peakAllocated<=diskLimit&&s.dynamicPeak<=8ull<<20,"native dense cap");std::printf("PASS native dense 1M strokes, 2M groups, 201 exact queries, local edit, peak_reserved=%llu peak_allocated=%llu scratch=%llu\n",(unsigned long long)b.peakReserved,(unsigned long long)b.peakAllocated,(unsigned long long)s.dynamicPeak.load());
 }
-int main(int argc,char** argv){try{if(argc>1&&std::string_view(argv[1])=="scale")scale();else if(argc>1&&std::string_view(argv[1])=="dense")dense();else{faults();quota();replacement();}}catch(Failure f){std::fprintf(stderr,"FAIL unexpected failure %d\n",int(f));return 1;}}
+// Larger production backing: actual allocated pages, not a sparse file or
+// manifest-only test. Multi-span groups simulate index density, not raw ink.
+static void aboveLegacyQuota(){
+    Temp t;constexpr Key n=2000000;
+    auto groups=[](Key k,int64_t rev,float dy=0){float x=float(k*4);return std::array<Group,2>{{{{x,dy,x+2,dy+2},k,rev,0,64},{{x,100+dy,x+3,104+dy},k,rev,64,16}}};};
+    auto enumerate=[&](auto emit){for(Key k=1;k<=n;++k)emit(k,1,[&](auto add){for(auto g:groups(k,1))add(g);return 80u;});return true;};
+    check(NativePageBacking::availableBudget(0,0,256ull<<20)==0,"free reserve");
+    check(NativePageBacking::availableBudget(10*pageBytes,4*pageBytes,(256ull<<20)+16*pageBytes)==30*pageBytes,"available quota includes owned files");
+    check(NativePageBacking::availableBudget(0,0,UINT64_MAX)==maxIndexBytes,"bitmap address envelope");
+    uint64_t initialBytes=0,scratch=0;double buildMs=0,reopenMs=0;
+    {NativePageBacking b(t.path,0);check(b.limit()>diskLimit,"adaptive quota above legacy limit");Stats stats;GlobalCatalog catalog(stats,b,nullptr,ramLimit,b.limit());
+        auto start=Clock::now();check(catalog.rebuild(identity(1),n,noStop,enumerate),"2M strokes 4M group index build");buildMs=elapsed(start)/1e6;
+        check(catalog.groups()==4'000'000&&stats.diskBytes>diskLimit,"actual pages exceed old limit");initialBytes=stats.diskBytes;catalog.reset();auto state=b.load();check(state&&state->pages>4096&&generation_wire::decode(generation_wire::encode(*state)).pages==state->pages,"large manifest round trip");
+        // Journal actual old page above the legacy maximum, then roll it back.
+        Page before{},changed{};const uint64_t page=state->pages;b.get(page,before);changed=before;changed.checksum^=1;b.begin(false);b.put(page,changed);b.abort();Page restored{};b.get(page,restored);check(std::memcmp(&before,&restored,sizeof(Page))==0,"high page rollback exact");
+        start=Clock::now();check(catalog.open(identity(1),noStop),"large reopen");reopenMs=elapsed(start)/1e6;
+        std::mt19937_64 rng(42);for(int i=0;i<250;++i){auto k=Key(1+rng()%n);auto g=groups(k,1);std::array<Group,4> actual{};size_t count=0;
+            check(catalog.query(identity(1),{double(k*4)+1,0,double(k*4)+1,104},actual,count,noStop)==GlobalCatalog::Result::Ok&&count==2&&actual[0]==g[0]&&actual[1]==g[1],"large sparse exact query");}
+        auto old=groups(n-1,1),updated=groups(n-1,2,10);auto edit=[&](auto& e){e.replace({n-1,1,80,old},{n-1,2,80,updated});};check(catalog.edit(identity(1),identity(2),n,noStop,edit),"large local edit");scratch=stats.dynamicPeak;}
+    {NativePageBacking b(t.path,0);Stats stats;GlobalCatalog catalog(stats,b,nullptr,ramLimit,b.limit());check(catalog.open(identity(2),noStop),"large persisted edit reopen");query(catalog,identity(2),n-1,groups(n-1,2,10)[0]);check(stats.dynamicPeak<=ramLimit,"large scratch bounded");scratch=std::max(scratch,stats.dynamicPeak.load());}
+    std::printf("PASS adaptive native 2M strokes 4M synthetic spatial groups logical_bytes=%llu scratch=%llu build_ms=%.3f reopen_ms=%.3f; 251 queries, high-page rollback, persisted edit\n",(unsigned long long)initialBytes,(unsigned long long)scratch,buildMs,reopenMs);
+}
+int main(int argc,char** argv){try{if(argc>1&&std::string_view(argv[1])=="above-legacy")aboveLegacyQuota();else if(argc>1&&std::string_view(argv[1])=="scale")scale();else if(argc>1&&std::string_view(argv[1])=="dense")dense();else{faults();quota();replacement();}}catch(Failure f){std::fprintf(stderr,"FAIL unexpected failure %d\n",int(f));return 1;}}

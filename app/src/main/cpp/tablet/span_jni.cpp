@@ -2,6 +2,7 @@
 #include "tablet/global_span_catalog.hpp"
 #include "tablet/native_page_backing.hpp"
 #include "tablet/span_cache.hpp"
+#include "tablet/vector_scene.hpp"
 #include "tablet/viewport_exchange.hpp"
 #include "document/paged_document.hpp"
 #include "tablet/paged_live_port.hpp"
@@ -17,6 +18,9 @@ using namespace tablet;
 using namespace spans;
 using spatial::GenerationIdentity;
 constexpr size_t metadataBytes=156;
+// Production v3 is the same wire layout, with one six-vertex chord per
+// stroke. Keep the explicit v2 diagnostic byte-array envelope unchanged.
+static_assert(compactWireBytes+batchHeader+maxGroups*groupBytes+maxPackets*packetBytes<(16ull<<20));
 void require(bool b){demand(b);}
 struct Root {document::Uuid doc;int64_t revision,ceiling,head,tail,count;};
 document::Uuid uuid(jlong hi,jlong lo){document::Uuid b{};for(size_t i=0;i<8;++i){b[7-i]=uint64_t(hi)>>(8*i);b[15-i]=uint64_t(lo)>>(8*i);}return b;}
@@ -160,17 +164,32 @@ struct Session {
     struct StagedWire {ViewportTicket ticket;spatial::Window window;std::unique_ptr<uint8_t[]> bytes;size_t size=0;bool ordered=false,terminal=false;uint64_t range=0;};
     std::optional<StagedWire> stagedWire;size_t wirePeak=0;uint64_t wireBuilds=0;
 
-    explicit Session(const char* dir,Root r):cache(spanStats),directory(dir),root(r){}
-    void prepare(Input& in){auto stop=[&]{return in.stop();};CatalogProof proof{};auto group=[&](const Group& g){proof.group(g);};
-        // Full canonical validation is mandatory even if the derived generation exists.
+    explicit Session(const char* dir,Root r):cache(spanStats,pagedCacheBudget,true),directory(dir),root(r){}
+    void prepare(Input& in,bool reopen=false){auto stop=[&]{return in.stop();};CatalogProof proof{};auto group=[&](const Group& g){proof.group(g);};
+        // Reopen: audit linked metadata and a previously validated catalog.
+        // Unread raw records are not certified. Verify them before consumption.
         identity.document=root.doc;identity.revision=root.revision;
+        if(reopen){
+            auto metadata=walk(in,root,[](const Record&,Chunks&){});
+            fingerprint=metadata.fingerprint;identity.source=fingerprint.identity(root);
+            stopped(stop());
+            try {
+                // Do not discard a corrupt journal on metadata alone.
+                backing.emplace(directory.c_str(),0,nullptr,nullptr,false);
+                catalog.emplace(indexStats,*backing,nullptr,spatial::ramLimit,backing->limit());
+                if(catalog->open(identity,stop)){stopped(stop());require(cache.init(directory.c_str(),false,false));return;}
+            } catch(spatial::Failure f) {
+                if(f!=spatial::Failure::Invalid&&f!=spatial::Failure::Capacity)throw;
+            }
+            catalog.reset();backing.reset();stopped(stop());
+        }
         auto canonical=walk(in,root,[&](const Record& r,Chunks& chunks){auto total=verifiedGroups(r.source,spanStats,stop,chunks,group);proof.stroke(r.source.key.id,total);});
         fingerprint=canonical.fingerprint;identity.source=fingerprint.identity(root);
         // No derived file is modified before the complete authoritative
         // chain and sample digests have been validated. The backing may
         // then repair a corrupt derived journal under its exclusive lock.
-        stopped(stop());backing.emplace(directory.c_str(),spatial::diskLimit,nullptr,nullptr,true);
-        catalog.emplace(indexStats,*backing);require(cache.init(directory.c_str(),false,true));
+        stopped(stop());backing.emplace(directory.c_str(),0,nullptr,nullptr,true);
+        catalog.emplace(indexStats,*backing,nullptr,spatial::ramLimit,backing->limit());require(cache.init(directory.c_str(),false,false));
         stopped(stop());if(catalog->open(identity,stop,&proof))return;
         stopped(stop());auto enumerate=[&](auto emit){auto digest=walk(in,root,[&](const Record& r,Chunks& chunks){
             emit(r.source.key.id,r.source.key.geometry,[&](auto group){return verifiedGroups(r.source,spanStats,stop,chunks,group);});});return digest.ordered==canonical.ordered&&digest.fingerprint.identity(root)==identity.source;};
@@ -278,7 +297,8 @@ struct Session {
             lease.emplace(RecordLease{std::move(record),std::move(ready),packets,dx,dy});
         }
     }
-    std::vector<uint8_t> encode(Input& in,std::span<const Group> groups,size_t packetLimit,size_t& vertexCount,std::optional<RecordLease>& lease){auto stop=[&]{return in.stop();};size_t n=groups.size();
+    std::vector<uint8_t> encode(Input& in,std::span<const Group> groups,size_t packetLimit,size_t& vertexCount,
+                                std::optional<RecordLease>& lease,bool* singleChord=nullptr){auto stop=[&]{return in.stop();};size_t n=groups.size();
         size_t packets=0;for(size_t i=0;i<n;++i){if(groups[i].count>packetLimit-packets)throw Failure::Capacity;packets+=groups[i].count;}
         // Exact fixed upper bound; allocate once, never expose a partial prefix.
         std::vector<uint8_t> output(batchHeader+n*groupBytes+packets*packetBytes);Writer w{output.data()};w.put(batchMagic);w.put(uint32_t(1));w.put(uint32_t(n));w.put(uint32_t(packets));w.put(root.revision);
@@ -290,19 +310,73 @@ struct Session {
                 w.put(source.header);w.put(source.key.digest);
                 PacketRange range{};readLease(*lease,g.first,g.count,stop,range);require(range.count==g.count);
                 for(uint32_t j=0;j<range.count;++j){stopped(stop());const auto& p=range.packets[j];VertexPacket vertices{};
-                    require(p.span.ordinal==g.first+j&&spans::encloses(g.box,outward(p.box))&&materialize(p,lease->dx,lease->dy,vertices));if(vertices.count>reviewVertexBytes/sizeof(V1Vertex)-vertexCount)throw Failure::Capacity;
+                    require(p.span.ordinal==g.first+j&&spans::encloses(g.box,outward(p.box))&&materialize(p,lease->dx,lease->dy,vertices));
+                    if(singleChord&&vertices.count!=6)*singleChord=false;
+                    constexpr size_t expandedLimit=reviewVertexBytes/sizeof(V1Vertex);
+                    if((!singleChord||!*singleChord)&&(vertexCount>expandedLimit||vertices.count>expandedLimit-vertexCount))throw Failure::Capacity;
                     vertexCount+=vertices.count;putPacket(w.p,p);w.p+=packetBytes;}
                 ++i;
             }while(i<n&&groups[i].id==source.key.id);
         }
         stopped(stop());require(w.p==output.data()+output.size());return output;
     }
+    static void writeVectorGroup(Writer& w,const Group& g,const Record& record){
+        w.put(g.id);w.put(record.content);w.put(g.geometry);w.put(g.first);w.put(g.count);
+        for(float f:{g.box.minX,g.box.minY,g.box.maxX,g.box.maxY})w.put(f);
+        w.put(record.source.header);w.put(record.source.key.digest);
+    }
+    std::vector<uint8_t> vectorPlan(Input& in,spatial::Window window,size_t credit){
+        namespace vs=vectorScene;
+        require(!cursor&&!stagedWire&&!edit&&credit&&credit<=vs::maxGroups);
+        auto stop=[&]{return in.stop();};auto rows=catalog->queryRows(credit);size_t n=0;
+        auto result=catalog->query(identity,window,rows,n,stop);stopped(stop());
+        if(result==GlobalCatalog::Result::Overflow)throw Failure::Capacity;
+        require(result==GlobalCatalog::Result::Ok);return vectorPlanRows(in,std::span(rows).first(n));
+    }
+    std::vector<uint8_t> vectorPlanRows(Input& in,std::span<const Group> rows){
+        namespace vs=vectorScene;auto stop=[&]{return in.stop();};const size_t n=rows.size();require(n<=vs::maxGroups);uint32_t packets=0;
+        for(size_t i=0;i<n;++i)packets+=rows[i].count;
+        std::vector<uint8_t> bytes(vs::header+n*vs::group);Writer w{bytes.data()};
+        vs::writeHeader(w,vs::planMagic,{uint32_t(n),packets},root.revision,root.doc);
+        std::optional<Record> record;
+        for(size_t i=0;i<n;++i){stopped(stop());const auto& g=rows[i];
+            if(!record||record->source.key.id!=g.id){auto b=in.metadata(g.id);require(bool(b));record=decode(root,*b);}
+            require(record->source.key.id==g.id&&record->source.key.geometry==g.geometry&&
+                (record->prev==0)==(root.head==g.id)&&(record->next==0)==(root.tail==g.id));
+            writeVectorGroup(w,g,*record);
+        }
+        stopped(stop());require(w.p==bytes.data()+bytes.size());return bytes;
+    }
+    std::vector<uint8_t> vectorRead(Input& in,std::span<const uint8_t> plan){
+        require(!cursor&&!stagedWire&&!edit);std::optional<RecordLease> lease;return vectorReadRows(in,plan,lease);
+    }
+    std::vector<uint8_t> vectorReadRows(Input& in,std::span<const uint8_t> plan,std::optional<RecordLease>& lease){
+        namespace vs=vectorScene;
+        auto h=vs::readPlan(plan,root.revision,root.doc);const uint64_t size=vs::header+uint64_t(h.groups)*vs::group+uint64_t(h.packets)*packetBytes;
+        if(size>vs::transferBytes)throw Failure::Capacity;
+        auto stop=[&]{return in.stop();};std::vector<uint8_t> bytes(size);Writer w{bytes.data()};
+        vs::writeHeader(w,vs::dataMagic,h,root.revision,root.doc);Reader r{plan.data()+vs::header};
+        uint32_t packets=0;
+        for(uint32_t i=0;i<h.groups;++i){stopped(stop());Group g{};
+            g.id=r.get<int64_t>();const auto content=r.get<int64_t>();g.geometry=r.get<int64_t>();g.first=r.get<uint32_t>();g.count=r.get<uint32_t>();
+            g.box={r.get<float>(),r.get<float>(),r.get<float>(),r.get<float>()};const auto header=r.bytes<80>();const auto digest=r.bytes<32>();
+            require(g.valid()&&g.count<=h.packets-packets);leaseFor(in,g,lease,stop);const auto& record=lease->record;
+            require(record.content==content&&record.source.key.geometry==g.geometry&&record.source.header==header&&record.source.key.digest==digest);
+            writeVectorGroup(w,g,record);PacketRange range{};readLease(*lease,g.first,g.count,stop,range);require(range.count==g.count);
+            for(uint32_t j=0;j<range.count;++j){stopped(stop());const auto& packet=range.packets[j];
+                require(packet.span.ordinal==g.first+j&&spans::encloses(g.box,outward(packet.box)));
+                putPacket(w.p,packet);w.p+=packetBytes;}
+            packets+=g.count;
+        }
+        stopped(stop());require(packets==h.packets&&w.p==bytes.data()+bytes.size());return bytes;
+    }
     std::vector<uint8_t> query(Input& in,spatial::Window window,size_t limit,size_t packetLimit){require(!cursor&&!stagedWire&&!edit);auto stop=[&]{return in.stop();};std::array<Group,maxGroups> groups{};size_t n=0;
         auto result=catalog->query(identity,window,std::span(groups).first(limit),n,stop);stopped(stop());if(result==GlobalCatalog::Result::Overflow)throw Failure::Capacity;require(result==GlobalCatalog::Result::Ok);
         size_t vertices=0;std::optional<RecordLease> lease;return encode(in,std::span(groups).first(n),packetLimit,vertices,lease);
     }
-    std::array<jlong,3> beginViewport(Input& in,spatial::Window window,size_t groupCredit,size_t packetCredit){
-        require(!cursor&&!stagedWire&&!edit&&cursorSerial<INT64_MAX&&groupCredit&&groupCredit<=completeGroups&&packetCredit&&packetCredit<=completePackets);
+    std::array<jlong,3> beginViewport(Input& in,spatial::Window window,size_t groupCredit,size_t packetCredit,bool production=false){
+        require(!cursor&&!stagedWire&&!edit&&cursorSerial<INT64_MAX&&groupCredit&&groupCredit<=(production?compactPackets:completeGroups)&&
+            packetCredit&&packetCredit<=(production?compactPackets:completePackets));
         auto stop=[&]{return in.stop();};
         // Do not reserve a dense maximum for a sparse viewport. One bounded
         // small probe; retry only overflow with the caller's actual credit.
@@ -324,7 +398,22 @@ struct Session {
         auto rows=catalog->queryRows(orderedRows);rows.clear();
         auto serial=++cursorSerial;cursor.emplace(Cursor{std::move(rows),0,0,serial,{},std::move(ordered)});return serial;
     }
-    std::optional<std::vector<uint8_t>> nextViewport(Input& in,int64_t id){
+    std::optional<std::vector<uint8_t>> nextVectorPlan(Input& in,int64_t id){
+        namespace vs=vectorScene;require(cursor&&cursor->serial==id&&cursor->ordered);auto& c=*cursor;stopped(in.stop());
+        if(c.pos==c.rows.size()&&!c.ordered->done()){
+            c.rows.resize(orderedRows);size_t n=0;auto stop=[&]{return in.stop();};
+            require(catalog->nextOrdered(*c.ordered,c.rows,n,stop)==GlobalCatalog::Result::Ok);stopped(stop());c.rows.resize(n);c.pos=0;
+        }
+        if(c.pos==c.rows.size()){c.lease.reset();return {};}
+        size_t end=c.pos,bytes=vs::header;
+        while(end<c.rows.size()){
+            const size_t extra=vs::group+size_t(c.rows[end].count)*packetBytes;
+            if(extra>vs::transferBytes-bytes)break;
+            bytes+=extra;++end;
+        }
+        require(end>c.pos);auto result=vectorPlanRows(in,std::span(c.rows).subspan(c.pos,end-c.pos));c.pos=end;return result;
+    }
+    std::optional<std::vector<uint8_t>> nextViewport(Input& in,int64_t id,bool* singleChord=nullptr){
         require(cursor&&cursor->serial==id);auto& c=*cursor;stopped(in.stop());
         if(c.pos==c.rows.size()&&c.ordered&&!c.ordered->done()){
             c.rows.resize(orderedRows);size_t n=0;auto stop=[&]{return in.stop();};
@@ -336,7 +425,7 @@ struct Session {
         const size_t packetLimit=c.ordered?orderedPackets:maxPackets;
         size_t end=c.pos,packets=0;while(end<c.rows.size()&&end-c.pos<maxGroups&&c.rows[end].count<=packetLimit-packets){packets+=c.rows[end].count;++end;}
         require(end>c.pos);size_t vertices=c.ordered?0:c.vertices;
-        auto out=encode(in,std::span(c.rows).subspan(c.pos,end-c.pos),packetLimit,vertices,c.lease);
+        auto out=encode(in,std::span(c.rows).subspan(c.pos,end-c.pos),packetLimit,vertices,c.lease,singleChord);
         // Complete-batch path retains its original aggregate byte bound;
         // ordered review consumes and releases each verified bounded range.
         c.vertices=c.ordered?0:vertices;c.pos=end;
@@ -345,18 +434,22 @@ struct Session {
         return out;
     }
 
-    void prepareWire(Input& in,const ViewportTicket& ticket,spatial::Window window,size_t groupCredit,size_t packetCredit){
-        require(!stagedWire&&groupCredit&&groupCredit<=completeGroups&&packetCredit&&packetCredit<=completePackets);
-        auto plan=beginViewport(in,window,groupCredit,packetCredit);
+    void prepareWire(Input& in,const ViewportTicket& ticket,spatial::Window window,size_t groupCredit,size_t packetCredit,bool production=false){
+        auto plan=beginViewport(in,window,groupCredit,packetCredit,production);
         struct Reset {Session& s;~Reset(){s.cursor.reset();}} reset{*this};
         const size_t groups=size_t(plan[1]),packets=size_t(plan[2]);
         if(groups>groupCredit||packets>packetCredit)throw Failure::Capacity;
+        bool singleChord=production&&groups==packets&&std::all_of(cursor->rows.begin(),cursor->rows.end(),
+            [](const Group& g){return g.first==0&&g.count==1;});
+        const bool beyondExpanded=groups>completeGroups||packets>completePackets;
+        if(beyondExpanded&&!singleChord)throw Failure::Capacity;
         const size_t size=batchHeader+groups*groupBytes+packets*packetBytes;
-        require(size<=completeWireBytes);
+        require(size<=(production?compactWireBytes:completeWireBytes));
         auto data=std::make_unique<uint8_t[]>(size);wirePeak=std::max(wirePeak,size);
         Writer w{data.get()};w.put(batchMagic);w.put(uint32_t(2));w.put(uint32_t(groups));w.put(uint32_t(packets));w.put(root.revision);
         size_t at=batchHeader,seenGroups=0,seenPackets=0;
-        while(auto page=nextViewport(in,plan[0])){
+        while(auto page=nextViewport(in,plan[0],production?&singleChord:nullptr)){
+            if(beyondExpanded&&!singleChord)throw Failure::Capacity;
             require(page->size()>=batchHeader);Reader r{page->data()};require(r.get<uint32_t>()==batchMagic&&r.get<uint32_t>()==1);
             size_t g=r.get<uint32_t>(),p=r.get<uint32_t>();
             require(g&&g<=maxGroups&&p>=g&&p<=maxPackets&&g<=groups-seenGroups&&p<=packets-seenPackets&&r.get<int64_t>()==root.revision&&page->size()==batchHeader+g*groupBytes+p*packetBytes&&page->size()-batchHeader<=size-at);
@@ -364,6 +457,7 @@ struct Session {
             at+=page->size()-batchHeader;seenGroups+=g;seenPackets+=p;
         }
         stopped(in.stop());require(at==size&&seenGroups==groups&&seenPackets==packets);
+        if(singleChord){Writer version{data.get()+sizeof(uint32_t)};version.put(uint32_t(3));}
         stagedWire.emplace(StagedWire{ticket,window,std::move(data),size});++wireBuilds;
     }
 
@@ -409,7 +503,13 @@ template<class F> auto guard(JNIEnv* e,F&& fn)->decltype(fn()) {try{return fn();
 extern "C" {
 JNIEXPORT jlong JNICALL SPAN(prepare)(JNIEnv* e,jclass,jstring path,jlong hi,jlong lo,jlong rev,jlong ceiling,jlong head,jlong tail,jlong count,jobject source){return guard(e,[&]()->jlong{Lock lock;require(!session&&path&&serial<INT64_MAX&&count>=0&&uint64_t(count)<=SIZE_MAX);const char* chars=e->GetStringUTFChars(path,nullptr);require(chars);struct Release{JNIEnv* e;jstring path;const char* chars;~Release(){e->ReleaseStringUTFChars(path,chars);}}release{e,path,chars};
     Input in(e,source);Root root{uuid(hi,lo),rev,ceiling,head,tail,count};auto candidate=std::make_unique<Session>(chars,root);candidate->prepare(in);session=std::move(candidate);return ++serial;});}
+JNIEXPORT jlong JNICALL SPAN(prepareReopen)(JNIEnv* e,jclass,jstring path,jlong hi,jlong lo,jlong rev,jlong ceiling,jlong head,jlong tail,jlong count,jobject source){return guard(e,[&]()->jlong{Lock lock;require(!session&&path&&serial<INT64_MAX&&count>=0&&uint64_t(count)<=SIZE_MAX);const char* chars=e->GetStringUTFChars(path,nullptr);require(chars);struct Release{JNIEnv* e;jstring path;const char* chars;~Release(){e->ReleaseStringUTFChars(path,chars);}}release{e,path,chars};
+    Input in(e,source);Root root{uuid(hi,lo),rev,ceiling,head,tail,count};auto candidate=std::make_unique<Session>(chars,root);candidate->prepare(in,true);session=std::move(candidate);return ++serial;});}
 JNIEXPORT jbyteArray JNICALL SPAN(query)(JNIEnv* e,jclass,jlong token,jlong hi,jlong lo,jlong rev,jdouble minX,jdouble minY,jdouble maxX,jdouble maxY,jint groups,jint packets,jobject source){return guard(e,[&]()->jbyteArray{Lock lock;auto& s=current(token);require(s.root.doc==uuid(hi,lo)&&s.root.revision==rev&&groups>0&&size_t(groups)<=maxGroups&&packets>0&&size_t(packets)<=maxPackets);Input in(e,source);auto bytes=s.query(in,{minX,minY,maxX,maxY},size_t(groups),size_t(packets));auto a=e->NewByteArray(jsize(bytes.size()));if(a)e->SetByteArrayRegion(a,0,jsize(bytes.size()),reinterpret_cast<const jbyte*>(bytes.data()));in.check();return a;});}
+JNIEXPORT jbyteArray JNICALL SPAN(vectorPlan)(JNIEnv* e,jclass,jlong token,jlong hi,jlong lo,jlong rev,jdouble minX,jdouble minY,jdouble maxX,jdouble maxY,jint credit,jobject source){return guard(e,[&]()->jbyteArray{Lock lock;auto& s=current(token);require(s.root.doc==uuid(hi,lo)&&s.root.revision==rev&&credit>0);Input in(e,source);auto bytes=s.vectorPlan(in,{minX,minY,maxX,maxY},size_t(credit));auto a=e->NewByteArray(jsize(bytes.size()));in.check();require(a);e->SetByteArrayRegion(a,0,jsize(bytes.size()),reinterpret_cast<const jbyte*>(bytes.data()));in.check();return a;});}
+JNIEXPORT jbyteArray JNICALL SPAN(vectorRead)(JNIEnv* e,jclass,jlong token,jlong hi,jlong lo,jlong rev,jbyteArray plan,jobject source){return guard(e,[&]()->jbyteArray{Lock lock;auto& s=current(token);require(s.root.doc==uuid(hi,lo)&&s.root.revision==rev&&plan);Input in(e,source);const auto n=e->GetArrayLength(plan);require(n>=jsize(vectorScene::header)&&size_t(n)<=vectorScene::transferBytes);std::vector<uint8_t> input(size_t(n),0);e->GetByteArrayRegion(plan,0,n,reinterpret_cast<jbyte*>(input.data()));in.check();auto bytes=s.vectorRead(in,input);auto a=e->NewByteArray(jsize(bytes.size()));in.check();require(a);e->SetByteArrayRegion(a,0,jsize(bytes.size()),reinterpret_cast<const jbyte*>(bytes.data()));in.check();return a;});}
+JNIEXPORT jbyteArray JNICALL SPAN(nextVectorPlan)(JNIEnv* e,jclass,jlong token,jlong cursor,jobject source){return guard(e,[&]()->jbyteArray{Lock lock;auto& s=current(token);try{Input in(e,source);auto bytes=s.nextVectorPlan(in,cursor);if(!bytes)return nullptr;auto a=e->NewByteArray(jsize(bytes->size()));in.check();require(a);e->SetByteArrayRegion(a,0,jsize(bytes->size()),reinterpret_cast<const jbyte*>(bytes->data()));in.check();return a;}catch(...){s.cursor.reset();throw;}});}
+JNIEXPORT jbyteArray JNICALL SPAN(readVectorPage)(JNIEnv* e,jclass,jlong token,jlong cursor,jbyteArray plan,jobject source){return guard(e,[&]()->jbyteArray{Lock lock;auto& s=current(token);require(s.cursor&&s.cursor->serial==cursor&&s.cursor->ordered&&plan);try{Input in(e,source);const auto n=e->GetArrayLength(plan);require(n>=jsize(vectorScene::header)&&size_t(n)<=vectorScene::transferBytes);std::vector<uint8_t> input(size_t(n),0);e->GetByteArrayRegion(plan,0,n,reinterpret_cast<jbyte*>(input.data()));in.check();auto bytes=s.vectorReadRows(in,input,s.cursor->lease);auto a=e->NewByteArray(jsize(bytes.size()));in.check();require(a);e->SetByteArrayRegion(a,0,jsize(bytes.size()),reinterpret_cast<const jbyte*>(bytes.data()));in.check();return a;}catch(...){s.cursor.reset();throw;}});}
 JNIEXPORT jlongArray JNICALL SPAN(beginViewport)(JNIEnv* e,jclass,jlong token,jlong hi,jlong lo,jlong rev,jdouble minX,jdouble minY,jdouble maxX,jdouble maxY,jint groups,jint packets,jobject source){return guard(e,[&]()->jlongArray{Lock lock;auto& s=current(token);require(s.root.doc==uuid(hi,lo)&&s.root.revision==rev);Input in(e,source);require(groups>0&&packets>0);auto data=s.beginViewport(in,{minX,minY,maxX,maxY},size_t(groups),size_t(packets));try{auto a=e->NewLongArray(data.size());in.check();require(a);e->SetLongArrayRegion(a,0,data.size(),data.data());in.check();return a;}catch(...){s.cursor.reset();throw;}});}
 JNIEXPORT jlong JNICALL SPAN(beginOrderedViewport)(JNIEnv* e,jclass,jlong token,jlong hi,jlong lo,jlong rev,jdouble minX,jdouble minY,jdouble maxX,jdouble maxY){return guard(e,[&]()->jlong{Lock lock;auto& s=current(token);require(s.root.doc==uuid(hi,lo)&&s.root.revision==rev);return s.beginOrderedViewport({minX,minY,maxX,maxY});});}
 JNIEXPORT jbyteArray JNICALL SPAN(nextViewport)(JNIEnv* e,jclass,jlong token,jlong cursor,jobject source){return guard(e,[&]()->jbyteArray{Lock lock;auto& s=current(token);require(s.cursor&&s.cursor->serial==cursor);try{Input in(e,source);auto bytes=s.nextViewport(in,cursor);if(!bytes)return nullptr;auto a=e->NewByteArray(jsize(bytes->size()));in.check();require(a);e->SetByteArrayRegion(a,0,jsize(bytes->size()),reinterpret_cast<const jbyte*>(bytes->data()));in.check();return a;}catch(...){s.cursor.reset();throw;}});}
@@ -432,6 +532,11 @@ JNIEXPORT jboolean JNICALL SPAN(exchangeReuse)(JNIEnv*,jclass,jlong hi,jlong lo,
     ViewportStamp stamp{uint64_t(hi),uint64_t(lo),uint64_t(scene),uint64_t(camera),uint64_t(context),revision,x,y,zoom,width,height};
     return streamedViewportExchange().reuse(stamp)?JNI_TRUE:JNI_FALSE;
 }
+JNIEXPORT jint JNICALL SPAN(exchangeAdoptCovered)(JNIEnv*,jclass,jlong hi,jlong lo,jlong revision,jlong scene,jlong camera,jlong context,
+        jdouble x,jdouble y,jdouble zoom,jint width,jint height){
+    ViewportStamp stamp{uint64_t(hi),uint64_t(lo),uint64_t(scene),uint64_t(camera),uint64_t(context),revision,x,y,zoom,width,height};
+    return jint(streamedViewportExchange().adoptCovered(stamp));
+}
 JNIEXPORT void JNICALL SPAN(exchangeCancel)(JNIEnv*,jclass){streamedViewportExchange().cancel();}
 JNIEXPORT void JNICALL SPAN(exchangeCollect)(JNIEnv*,jclass){streamedViewportExchange().collect();Lock lock;if(session&&session->owner==std::this_thread::get_id())session->collectOrdered();}
 JNIEXPORT jint JNICALL SPAN(exchangeAvailable)(JNIEnv*,jclass,jlong serialId){
@@ -451,6 +556,26 @@ JNIEXPORT jint JNICALL SPAN(prepareStage)(JNIEnv* e,jclass,jlong token,jlong ser
     require(v.docHi==uint64_t(hi)&&v.docLo==uint64_t(lo)&&v.revision==revision&&v.scene==uint64_t(scene)&&v.camera==uint64_t(camera)&&v.context==uint64_t(context)&&authorizedWindow(window,v.window()));
     auto result=ex.available(ticket);if(result!=ViewportExchange::Stage::Ready)return jint(result);
     Input in(e,source);require(groups>0&&packets>0);s.prepareWire(in,ticket,window,size_t(groups),size_t(packets));
+    if(!ex.current(ticket)){s.stagedWire.reset();return jint(ViewportExchange::Stage::Obsolete);}
+    return jint(ViewportExchange::Stage::Ready);
+});}
+JNIEXPORT jint JNICALL SPAN(prepareDemandStage)(JNIEnv* e,jclass,jlong token,jlong serialId,jlong hi,jlong lo,jlong revision,jlong scene,jlong camera,jlong context,
+        jboolean prefetch,jobject source){return guard(e,[&]()->jint{
+    Lock lock;auto& s=current(token);s.collectOrdered();require(!s.stagedWire&&!s.cursor&&!s.edit&&s.root.doc==uuid(hi,lo)&&s.root.revision==revision);
+    auto& ex=streamedViewportExchange();const auto ticket=ex.desired();
+    if(!serialId||ticket.serial!=uint64_t(serialId))return jint(ViewportExchange::Stage::Obsolete);
+    const auto& v=ticket.stamp;require(v.docHi==uint64_t(hi)&&v.docLo==uint64_t(lo)&&v.revision==revision&&
+        v.scene==uint64_t(scene)&&v.camera==uint64_t(camera)&&v.context==uint64_t(context));
+    const auto result=ex.available(ticket);if(result!=ViewportExchange::Stage::Ready)return jint(result);
+    Input in(e,source);
+    if(prefetch==JNI_TRUE){
+        const auto margin=prefetchWindow(v.window());
+        if(margin.valid()&&!sameWindow(margin,v.window())){
+            try{s.prepareWire(in,ticket,margin,compactPackets,compactPackets,true);}
+            catch(Failure failure){if(failure!=Failure::Capacity)throw;stopped(in.stop());}
+        }
+    }
+    if(!s.stagedWire)s.prepareWire(in,ticket,v.window(),compactPackets,compactPackets,true);
     if(!ex.current(ticket)){s.stagedWire.reset();return jint(ViewportExchange::Stage::Obsolete);}
     return jint(ViewportExchange::Stage::Ready);
 });}

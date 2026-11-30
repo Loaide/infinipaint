@@ -6,7 +6,32 @@ namespace engine::tablet::spans {
 struct V1Vertex {float x,y,u,v,len,radius,endRadius,dirX,dirY;};
 static_assert(sizeof(V1Vertex)==9*sizeof(float));
 using V1Chord=std::array<V1Vertex,6>;
-inline bool chordVertices(float ax,float ay,float bx,float by,float a,float b,double tx,double ty,V1Chord& out,SpanBounds& bounds) noexcept {
+// Geometry-only indexed descriptor. Integer corners retain the exact
+// v1 inputs. Paint is an immutable per-run palette slot, not interpolated RGBA.
+struct CompactChordVertex {
+    float x,y,len,radius,endRadius,dirX,dirY;
+    int8_t u,v;
+    uint8_t paletteIndex=0,padding=0;
+};
+static_assert(sizeof(CompactChordVertex)==32);
+using CompactChord=std::array<CompactChordVertex,4>;
+inline constexpr std::array<size_t,4> compactCorners{0,1,2,5};
+inline constexpr std::array<uint16_t,6> compactTriangles{0,1,2,0,2,3};
+inline constexpr size_t compactPaletteSlots=64;
+inline CompactChord compactChord(const V1Vertex* vertices,uint8_t paintSlot) noexcept {
+    CompactChord out{};
+    for(size_t i=0;i<out.size();++i){
+        const auto& v=vertices[compactCorners[i]];
+        out[i]={v.x,v.y,v.len,v.radius,v.endRadius,v.dirX,v.dirY,int8_t(v.u),int8_t(v.v),paintSlot};
+    }
+    return out;
+}
+// A single geometry descriptor, no repeated corner data or palette slot.
+// Same field order as the existing Vulkan benchmark. Still the v1 float
+// numerical envelope: NOT the future certified local-origin representation.
+struct ChordInstance {float x,y,len,radius,endRadius,dirX,dirY;};
+static_assert(sizeof(ChordInstance)==28);
+inline bool describeChord(float ax,float ay,float bx,float by,float a,float b,double tx,double ty,ChordInstance& out,SpanBounds& bounds) noexcept {
     if(!std::isfinite(ax)||!std::isfinite(ay)||!std::isfinite(bx)||!std::isfinite(by)||!std::isfinite(a)||!std::isfinite(b)||a<0||b<0||!std::isfinite(tx)||!std::isfinite(ty))return false;
     float dx=bx-ax,dy=by-ay,len=std::hypot(dx,dy);
     if(!std::isfinite(len))return false;
@@ -23,16 +48,22 @@ inline bool chordVertices(float ax,float ay,float bx,float by,float a,float b,do
     if(!std::isfinite(magnitude)||magnitude>domain)return false;
     const double pad=2*(std::max(double(a),double(b))+10.)+32.+64*std::numeric_limits<float>::epsilon()*magnitude;
     if(!bounds.include(ax,ay,double(ax)+double(dx)*len,double(ay)+double(dy)*len,pad))return false;
+    out={ax,ay,len,a,b,dx,dy};return true;
+}
+inline bool chordVertices(float ax,float ay,float bx,float by,float a,float b,double tx,double ty,V1Chord& out,SpanBounds& bounds) noexcept {
+    ChordInstance c{};if(!describeChord(ax,ay,bx,by,a,b,tx,ty,c,bounds))return false;
     static constexpr std::array<std::array<float,2>,6> corners{{{0,-1},{1,-1},{1,1},{0,-1},{1,1},{0,1}}};
-    for(size_t i=0;i<out.size();++i)out[i]={ax,ay,corners[i][0],corners[i][1],len,a,b,dx,dy};
+    for(size_t i=0;i<out.size();++i)out[i]={c.x,c.y,corners[i][0],corners[i][1],c.len,c.radius,c.endRadius,c.dirX,c.dirY};
     return true;
 }
 inline bool encloses(SpanBounds a,SpanBounds b) noexcept {
     return valid(a)&&valid(b)&&a.minX<=b.minX&&a.minY<=b.minY&&a.maxX>=b.maxX&&a.maxY>=b.maxY;
 }
 // No partial packet is exposed on malformed extent or insufficient bounds.
-struct VertexPacket {std::array<V1Vertex,6*98> vertices{};uint32_t count=0;};
-inline bool materialize(const Packet& packet,double dx,double dy,VertexPacket& out) {
+template<size_t N> struct VertexPacketOf {std::array<V1Vertex,N> vertices{};uint32_t count=0;};
+using VertexPacket=VertexPacketOf<6*98>;
+using SingleChordPacket=VertexPacketOf<6>;
+template<class Emit> inline bool visitInstances(const Packet& packet,double dx,double dy,Emit&& emit) {
     const auto& span=packet.span;
     if((span.kind!=ReplaySpan::Curve&&span.kind!=ReplaySpan::Terminal)||span.ordinal>=maxSpans||
        !packet.vertices.count||packet.vertices.count>6*98||packet.vertices.count%6||packet.vertices.first%6||packet.vertices.first>maxVertices-packet.vertices.count)return false;
@@ -46,13 +77,30 @@ inline bool materialize(const Packet& packet,double dx,double dy,VertexPacket& o
             if(!std::isfinite(v.x)||!std::isfinite(v.y)||std::abs(v.x)>1e100||std::abs(v.y)>1e100)return false;
         if(!std::isfinite(span.curve.linear_error_bound()))return false;
     }
-    VertexPacket staged{};SpanBounds bounds{};
+    uint32_t count=0;SpanBounds bounds{};
     if(!span.chords([&](float ax,float ay,float bx,float by,float a,float b){
-        V1Chord chord{};if(staged.count>packet.vertices.count||packet.vertices.count-staged.count<6||!chordVertices(ax,ay,bx,by,a,b,dx,dy,chord,bounds))return false;
-        std::copy(chord.begin(),chord.end(),staged.vertices.begin()+staged.count);staged.count+=6;return true;
+        ChordInstance chord{};if(count>packet.vertices.count||packet.vertices.count-count<6||!describeChord(ax,ay,bx,by,a,b,dx,dy,chord,bounds)||!emit(chord))return false;
+        count+=6;return true;
     }))return false;
     SpanBounds analytic{};
-    if(staged.count!=packet.vertices.count||!document::spanBounds(span,dx,dy,analytic)||!encloses(packet.box,join(bounds,analytic)))return false;
+    return count==packet.vertices.count&&document::spanBounds(span,dx,dy,analytic)&&encloses(packet.box,join(bounds,analytic));
+}
+// No externally visible prefix: even a late invalid span leaves out untouched.
+struct InstancePacket {std::array<ChordInstance,98> chords{};uint32_t count=0;};
+inline bool materializeInstances(const Packet& packet,double dx,double dy,InstancePacket& out){
+    InstancePacket staged{};
+    if(!visitInstances(packet,dx,dy,[&](const ChordInstance& c){if(staged.count==staged.chords.size())return false;staged.chords[staged.count++]=c;return true;}))return false;
+    out=staged;return true;
+}
+template<size_t N> inline bool materialize(const Packet& packet,double dx,double dy,VertexPacketOf<N>& out){
+    if(packet.vertices.count>N)return false;
+    VertexPacketOf<N> staged{};
+    static constexpr std::array<std::array<float,2>,6> corners{{{0,-1},{1,-1},{1,1},{0,-1},{1,1},{0,1}}};
+    if(!visitInstances(packet,dx,dy,[&](const ChordInstance& c){
+        if(staged.count+6>N)return false;
+        for(auto corner:corners)staged.vertices[staged.count++]={c.x,c.y,corner[0],corner[1],c.len,c.radius,c.endRadius,c.dirX,c.dirY};
+        return true;
+    }))return false;
     out=staged;return true;
 }
 // Very short records do not benefit from a 32 KiB minimum sidecar. A

@@ -22,7 +22,8 @@ final class EditorStoreHostTest {
     static void denseLifecycle()throws Exception{
         Path path=Files.createTempDirectory("ip-editor-dense-");context();NativeBridge.setSmoothingPreset(1);byte[] reference;
         try(DocumentDatabase db=DocumentDatabase.open(path.resolve("documents-v1.sqlite").toFile(),true)){
-            var doc=StageBHostTest.seedDensePair(db,SpanPort.COMPLETE_PACKETS+1,1,0);EditorStore.activate(db,doc,384L<<20,db.view(doc));reference=render();
+            // Deliberately exceed compact v3, not merely the legacy v2 cap.
+            var doc=StageBHostTest.seedDensePair(db,40961,1,0);EditorStore.activate(db,doc,384L<<20,db.view(doc));reference=render();
         }
         store=EditorStore.get(new Context(path.toFile()));store.viewportSurface(NativeBridge.pagedContextGeneration(),128,64);
         store.attach(new EditorStore.Listener(){public void changed(){}public void redraw(){redraw.set(true);}public void restore(double x,double y,double z){NativeBridge.setCamera(x,y,z);store.camera(x,y,z);redraw();}});

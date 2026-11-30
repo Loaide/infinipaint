@@ -7,7 +7,7 @@ namespace engine::tablet::spatial {
 template<bool Compact=false> class BasicCountedOrder {
     static constexpr size_t seqCap=Compact?compactSequenceFanout:sequenceFanout,locCap=Compact?compactLocatorFanout:orderFanout;
     using Records=std::vector<Record,Alloc<Record>>;
-    static constexpr unsigned depthLimit=4; // under the 4096-page cap, valid trees have at most three levels
+    static constexpr unsigned depthLimit=8; // enough for the address envelope even at minimum B+ occupancy
     PageFile& file_;
     Budget& budget_;
     OrderStats& stats_;
@@ -238,8 +238,8 @@ public:
         auto less=[](Entry a,Entry b){return a.key<b.key;};
         PackedRuns<Entry,locCap,decltype(less)> runs(budget_,less);
         Records seqParents{Alloc<Record>(budget_)},locParents{Alloc<Record>(budget_)};
-        const size_t seqLeaves=(count+seqCap-1)/seqCap,locLeaves=(count+locCap-1)/locCap;
-        if(seqLeaves>diskLimit/pageBytes||locLeaves>diskLimit/pageBytes)throw Failure::Capacity;
+        const size_t seqLeaves=count/seqCap+(count%seqCap!=0),locLeaves=count/locCap+(count%locCap!=0);
+        if(seqLeaves>file_.capacityPages()||locLeaves>file_.capacityPages())throw Failure::Capacity;
         seqParents.reserve(seqLeaves);locParents.reserve(locLeaves);
         Node seq{};seq.kind=SequenceLeaf;size_t seen=0;
         auto writeRun=[&](std::span<const Entry> rows){Node n{};n.kind=LocatorLeaf;n.count=uint32_t(rows.size());std::copy(rows.begin(),rows.end(),n.entries.begin());return allocate(n);};

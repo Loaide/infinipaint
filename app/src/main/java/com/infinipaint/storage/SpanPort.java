@@ -20,8 +20,48 @@ final class SpanPort {
     }
     static native long prepare(String directory,long hi,long lo,long revision,long ceiling,
                                long head,long tail,long count,Source source);
+    static native long prepareReopen(String directory,long hi,long lo,long revision,long ceiling,long head,long tail,long count,Source source);
+    private static native byte[] nextVectorPlan(long token,long cursor,Source source);
+    private static native byte[] readVectorPage(long token,long cursor,byte[] plan,Source source);
+    interface VectorVisitor {
+        byte[] select(byte[] plan);
+        void accept(byte[] plan,byte[] data);
+    }
+    // Private staging only until EOF and successful SQL endTransaction.
+    static void visitVectors(long token,long hi,long lo,long revision,double x0,double y0,double x1,double y1,Source source,VectorVisitor visitor){
+        long cursor=beginOrderedViewport(token,hi,lo,revision,x0,y0,x1,y1);
+        if(cursor<=0)throw new IllegalStateException("Invalid vector cursor");
+        try{
+            while(true){
+                if(source.cancelled())throw new IllegalStateException("Obsolete vector stream");
+                byte[] plan=nextVectorPlan(token,cursor,source);if(plan==null)break;
+                byte[] selected=visitor.select(plan.clone());validateSelection(plan,selected);
+                byte[] data=selected==null?null:readVectorPage(token,cursor,selected,source);
+                visitor.accept(plan,data);
+            }
+            if(source.cancelled())throw new IllegalStateException("Obsolete vector stream");
+        }finally{endViewport(token,cursor);}
+    }
+    private static void validateSelection(byte[] plan,byte[] selected){
+        if(selected==null)return;
+        var p=java.nio.ByteBuffer.wrap(plan).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        var s=java.nio.ByteBuffer.wrap(selected).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        if(selected.length<40||s.getInt(0)!=0x4c505649||s.getInt(4)!=1||!java.util.Arrays.equals(plan,16,40,selected,16,40))throw new IllegalArgumentException("Foreign vector selection");
+        int n=s.getInt(8),packets=0,at=0;
+        if(n<=0||n>p.getInt(8)||selected.length!=40+160*n)throw new IllegalArgumentException("Invalid vector selection extent");
+        for(int i=0;i<n;i++){
+            int first=40+i*160;
+            while(at<p.getInt(8)&&!java.util.Arrays.equals(plan,40+at*160,200+at*160,selected,first,first+160))at++;
+            if(at==p.getInt(8))throw new IllegalArgumentException("Vector selection not an ordered subset");
+            at++;packets+=s.getInt(first+28);
+        }
+        if(packets!=s.getInt(12))throw new IllegalArgumentException("Invalid vector selection count");
+    }
     static native byte[] query(long token,long hi,long lo,long revision,double minX,double minY,
                                double maxX,double maxY,int groupLimit,int packetLimit,Source source);
+    // Independent bounded descriptor plan and selected verified packet reads.
+    static native byte[] vectorPlan(long token,long hi,long lo,long revision,double minX,double minY,double maxX,double maxY,int groups,Source source);
+    static native byte[] vectorRead(long token,long hi,long lo,long revision,byte[] plan,Source source);
     private static native long[] beginViewport(long token,long hi,long lo,long revision,double minX,double minY,
                                                double maxX,double maxY,int groups,int packets,Source source);
     private static native byte[] nextViewport(long token,long cursor,Source source);
@@ -107,7 +147,12 @@ final class SpanPort {
     static native long exchangeRequest(long hi,long lo,long revision,long scene,long camera,long context,
                                        double x,double y,double zoom,int width,int height);
     static native boolean exchangeReuse(long hi,long lo,long revision,long scene,long camera,long context,
-                                        double x,double y,double zoom,int width,int height);
+                                         double x,double y,double zoom,int width,int height);
+    // Covered hits need neither a new storage ticket nor a worker callback
+    // unless an incompatible outstanding ticket has just been invalidated.
+    static final int UNCOVERED=0,COVERED=1,COVERED_RETIRED=2;
+    static native int exchangeAdoptCovered(long hi,long lo,long revision,long scene,long camera,long context,
+                                           double x,double y,double zoom,int width,int height);
     static native void exchangeCancel();
     static native void exchangeCollect();
     static native int exchangeAvailable(long serial);
@@ -115,6 +160,10 @@ final class SpanPort {
     // finish only after successful endTransaction, discard on every exit.
     static native int prepareStage(long token,long serial,long hi,long lo,long revision,long scene,long camera,long context,
                                    double minX,double minY,double maxX,double maxY,int groupCredit,int packetCredit,Source source);
+    // The production path uses native byte-derived admission; diagnostics
+    // keep their explicit legacy expanded group/packet credits.
+    static native int prepareDemandStage(long token,long serial,long hi,long lo,long revision,long scene,long camera,long context,
+                                         boolean prefetch,Source source);
     static native int prepareOrderedStage(long token,long serial,long hi,long lo,long revision,long scene,long camera,long context,Source source);
     static native int finishStage(long token,long serial);
     static native void discardStage(long token,long serial);

@@ -37,12 +37,23 @@ final class ViewportCoordinator {
     private final Runnable collect;
     private final boolean prefetch;
     private volatile Task latest;
-    // Worker-owned identity: continuation starts only after a verified capacity refusal.
+    // Continuation starts only after a verified capacity refusal.
     private volatile Task orderedTask;
+    // Protected by this monitor. A potential margin is merely a reason not
+    // to discard useful work; only installed native coverage can satisfy it.
+    private Intent trailing;
+    private boolean staged;
     boolean orderedWork(){return orderedTask!=null;}
+    private static boolean compatible(Intent a,Intent b){
+        return a.doc.equals(b.doc)&&a.revision==b.revision&&a.scene==b.scene&&a.context==b.context&&a.width==b.width&&a.height==b.height;
+    }
     private static boolean sameMapping(Intent a,Intent b){
-        return a.doc.equals(b.doc)&&a.revision==b.revision&&a.scene==b.scene&&a.context==b.context&&a.width==b.width&&a.height==b.height&&
-            (float)a.x==(float)b.x&&(float)a.y==(float)b.y&&(float)a.zoom==(float)b.zoom;
+        return compatible(a,b)&&(float)a.x==(float)b.x&&(float)a.y==(float)b.y&&(float)a.zoom==(float)b.zoom;
+    }
+    private static boolean potentialMargin(Intent a,Intent b){
+        if(!compatible(a,b))return false;
+        double dx=(a.maxX()-a.minX())*.25,dy=(a.maxY()-a.minY())*.25;
+        return b.minX()>=a.minX()-dx&&b.minY()>=a.minY()-dy&&b.maxX()<=a.maxX()+dx&&b.maxY()<=a.maxY()+dy;
     }
     private boolean posted,wakePending;
     private long creditEpoch;
@@ -67,38 +78,54 @@ final class ViewportCoordinator {
     // A publication arriving after this handshake requests the next frame.
     void frameStarted(){synchronized(this){wakePending=false;}}
     private boolean reserveLocked(){if(posted)return false;posted=true;return true;}
+    private void clearLocked(){latest=null;orderedTask=null;trailing=null;staged=false;}
+    private void startLocked(Intent intent){
+        long serial=SpanPort.exchangeRequest(intent.doc.getMostSignificantBits(),intent.doc.getLeastSignificantBits(),
+                intent.revision,intent.scene,intent.camera,intent.context,intent.x,intent.y,intent.zoom,intent.width,intent.height);
+        if(serial==0)throw new IllegalStateException("Viewport ticket exhausted or invalid");
+        clearLocked();latest=new Task(intent,serial);
+    }
+    private int adoptLocked(Intent intent){
+        return prefetch?SpanPort.exchangeAdoptCovered(intent.doc.getMostSignificantBits(),intent.doc.getLeastSignificantBits(),
+                intent.revision,intent.scene,intent.camera,intent.context,intent.x,intent.y,intent.zoom,intent.width,intent.height):SpanPort.UNCOVERED;
+    }
     private void post(boolean dispatch) {
         if(!dispatch)return;
         try{worker.execute(this::runOne);}
         catch(RuntimeException|OutOfMemoryError error){
-            synchronized(this){posted=false;latest=null;SpanPort.exchangeCancel();}
+            synchronized(this){posted=false;clearLocked();SpanPort.exchangeCancel();}
             wake();failed.accept(error);
         }
     }
-    void request(Intent intent) {
-        Objects.requireNonNull(intent);boolean dispatch;
+    void request(Intent intent) {request(intent,true);}
+    /** With builds disabled, a moving dense camera may still hit installed
+     * coverage (or the same in-flight mapping) before deferring a miss. */
+    boolean request(Intent intent,boolean allowBuild) {
+        Objects.requireNonNull(intent);boolean dispatch,needsFrame;
         synchronized(this){
-            // Pointer events that quantize to the same shader mapping must
-            // not restart an in-flight dense composition.
-            if(prefetch&&latest!=null&&sameMapping(latest.intent,intent))return;
-            if(prefetch&&SpanPort.exchangeReuse(intent.doc.getMostSignificantBits(),intent.doc.getLeastSignificantBits(),
-                    intent.revision,intent.scene,intent.camera,intent.context,intent.x,intent.y,intent.zoom,intent.width,intent.height)){
-                // Cancels obsolete work and schedules worker-only destruction.
-                // GL can immediately render the target using installed coverage.
-                latest=null;dispatch=reserveLocked();
+            int covered=adoptLocked(intent);
+            if(covered!=SpanPort.UNCOVERED){
+                // The activity already requests the camera frame. Only an
+                // invalidated ticket needs worker-side reclamation.
+                clearLocked();
+                dispatch=covered==SpanPort.COVERED_RETIRED&&reserveLocked();needsFrame=false;
             }else{
-                long serial=SpanPort.exchangeRequest(intent.doc.getMostSignificantBits(),intent.doc.getLeastSignificantBits(),
-                        intent.revision,intent.scene,intent.camera,intent.context,intent.x,intent.y,intent.zoom,intent.width,intent.height);
-                if(serial==0)throw new IllegalStateException("Viewport ticket exhausted or invalid");
-                latest=new Task(intent,serial);dispatch=reserveLocked();
+                // Pointer events that quantize to the same shader mapping
+                // must not restart an in-flight composition.
+                if(prefetch&&latest!=null){
+                    if(sameMapping(latest.intent,intent)){trailing=null;return true;}
+                    if(orderedTask!=latest&&potentialMargin(latest.intent,intent)){trailing=intent;return true;}
+                }
+                if(!allowBuild)return false;
+                startLocked(intent);dispatch=reserveLocked();needsFrame=true;
             }
         }
         // Invalidate an obsolete in-progress upload even before storage is ready.
-        wake();post(dispatch);
+        if(needsFrame)wake();post(dispatch);return true;
     }
     void cancel() {
         boolean dispatch;
-        synchronized(this){SpanPort.exchangeCancel();latest=null;++creditEpoch;dispatch=reserveLocked();}
+        synchronized(this){SpanPort.exchangeCancel();clearLocked();++creditEpoch;dispatch=reserveLocked();}
         wake();post(dispatch);
     }
     /** Called after a GL claim is retired, including on EGL loss or failure.
@@ -109,21 +136,27 @@ final class ViewportCoordinator {
         post(dispatch);
     }
     private void runOne() {
-        Task task;long startCredit;
-        synchronized(this){task=latest;startCredit=creditEpoch;}
+        Task task;long startCredit;boolean awaiting;
+        synchronized(this){task=latest;startCredit=creditEpoch;awaiting=staged;}
         int result=SpanPort.OBSOLETE;Throwable failure=null;
         try {
             SpanPort.exchangeCollect();collect.run();
             if(task!=null&&latest==task) {
                 result=SpanPort.exchangeAvailable(task.serial);
-                if(result==SpanPort.READY) {
+                if(result==SpanPort.READY&&!awaiting) {
                     var owner=Objects.requireNonNull(review.get(),"No span review lease");
                     if(orderedTask!=task){
-                        orderedTask=null;
-                        try{result=owner.stageViewport(task.intent,task.serial,()->latest!=task,prefetch);}
+                        try{result=owner.stageDemand(task.intent,task.serial,()->latest!=task,prefetch);}
                         catch(SpanPort.CapacityException capacity){
-                            if(latest!=task)result=SpanPort.OBSOLETE;
-                            else {orderedTask=task;result=owner.stageOrderedSlice(task.intent,task.serial,()->latest!=task);}
+                            synchronized(this){
+                                if(latest==task){
+                                    // Ordered composition has no margin. Give
+                                    // the newest compatible target first demand.
+                                    if(trailing!=null)startLocked(trailing);
+                                    else orderedTask=task;
+                                }
+                            }
+                            result=latest==task?owner.stageOrderedSlice(task.intent,task.serial,()->latest!=task):SpanPort.OBSOLETE;
                         }
                     }else result=owner.stageOrderedSlice(task.intent,task.serial,()->latest!=task);
                 }
@@ -133,11 +166,24 @@ final class ViewportCoordinator {
         boolean dispatch,notifyReady,notifyFailure;
         synchronized(this){
             boolean same=task!=null&&latest==task;
-            notifyReady=same&&(result==SpanPort.READY||result==SpanPort.MORE);
+            notifyReady=same&&!awaiting&&(result==SpanPort.READY||result==SpanPort.MORE);
+            if(same){
+                if(awaiting&&result!=SpanPort.BUSY){
+                    // GL has returned the complete claim. A speculative
+                    // margin may have fallen back to exact (or failed to
+                    // install); test actual proof before issuing the latest.
+                    Intent target=trailing;clearLocked();
+                    if(target!=null&&failure==null){
+                        try{if(adoptLocked(target)==SpanPort.UNCOVERED)startLocked(target);}
+                        catch(RuntimeException|OutOfMemoryError error){failure=error;}
+                    }
+                }else if(!awaiting&&result==SpanPort.READY&&prefetch)staged=true;
+                else if(result!=SpanPort.BUSY&&result!=SpanPort.MORE){
+                    if(failure!=null&&orderedTask==task)SpanPort.exchangeCancel();
+                    clearLocked();
+                }
+            }
             notifyFailure=same&&failure!=null;
-            if(same&&failure!=null&&orderedTask==task)SpanPort.exchangeCancel();
-            if(same&&result!=SpanPort.BUSY&&result!=SpanPort.MORE)latest=null;
-            if(orderedTask!=latest)orderedTask=null;
             posted=false;
             // One worker slice per callback gives canonical saves a chance to
             // run. A busy claim retries only on a newer intent or GL credit.

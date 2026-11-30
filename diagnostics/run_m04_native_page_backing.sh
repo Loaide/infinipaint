@@ -7,3 +7,5 @@ ${CXX:-c++} -std=c++20 -O2 -Wall -Wextra -Wpedantic -Werror -pthread -Iapp/src/m
 "$t/native"
 "$t/native" scale
 "$t/native" dense
+
+"$t/native" above-legacy

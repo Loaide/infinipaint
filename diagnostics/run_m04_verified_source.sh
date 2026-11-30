@@ -9,4 +9,5 @@ ${CXX:-c++} -std=c++20 -O2 -Wall -Wextra -Wpedantic -Werror -pthread -I$c diagno
 "$t/verified" inline
 "$t/verified" faults
 "$t/verified" scale
+"$t/verified" large-cache
 "$t/verified" pipeline

@@ -102,6 +102,12 @@ public:
             count_+=n;
         }
     }
+    // Append one already prepared immutable element. No allocation here.
+    void append(const T& value) noexcept {
+        assert(directory_&&count_/PageSize<directory_->pageCount);
+        directory_->at(count_/PageSize).values[count_%PageSize]=value;++count_;
+    }
+    size_t size() const noexcept {return count_;}
     View view() const noexcept {return {directory_,count_};}
 };
 }

@@ -36,3 +36,65 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_com_infinipaint_storage_StageAHostT
     std::array<jbyte,128*64*4> data{};glReadPixels(0,0,128,64,GL_RGBA,GL_UNSIGNED_BYTE,data.data());if(glGetError()!=GL_NO_ERROR)return nullptr;
     auto a=e->NewByteArray(data.size());if(a)e->SetByteArrayRegion(a,0,data.size(),data.data());return a;
 }
+
+#include "tablet/vector_live_port.hpp"
+namespace {
+using namespace engine;
+std::optional<tablet::VectorLiveFrame> parkedVector;
+std::vector<stroke::CurveSpan> parkedSpans;
+}
+extern "C" JNIEXPORT jboolean JNICALL Java_com_infinipaint_storage_StageAHostTest_vectorLiveProbe(JNIEnv*,jclass,jint phase){
+    auto frame=tablet::tryVectorLiveFrame();if(!frame)return JNI_FALSE;
+    if(phase==0){
+        if(!frame->active.hasPoint||frame->active.stable.size()!=18||!frame->active.tail)return JNI_FALSE;
+        parkedSpans.clear();frame->active.stable.visit(0,[](size_t,std::span<const stroke::CurveSpan> s){parkedSpans.insert(parkedSpans.end(),s.begin(),s.end());});parkedVector=frame;return JNI_TRUE;
+    }
+    if(!parkedVector||parkedSpans.empty())return JNI_FALSE;
+    bool exact=true;parkedVector->active.stable.visit(0,[&](size_t at,std::span<const stroke::CurveSpan> spans){for(size_t i=0;i<spans.size();++i){auto& a=spans[i];auto& b=parkedSpans[at+i];exact&=a.ordinal==b.ordinal&&a.at(.37).x==b.at(.37).x&&a.at(.37).y==b.at(.37).y&&a.departure==b.departure&&a.arrival==b.arrival&&a.peak==b.peak;}});
+    if(!exact)return JNI_FALSE;
+    if(phase==1)return frame->active.hasPoint&&frame->active.stable.size()>parkedSpans.size()&&frame->active.id==parkedVector->active.id;
+    if(phase==2){
+        const bool ok=!frame->active.hasPoint&&frame->completeFrom(frame->base)&&frame->count>0&&frame->changes[frame->count-1].ink&&frame->changes[frame->count-1].ink->samples.size()==20;
+        parkedVector.reset();parkedSpans.clear();return ok;
+    }
+    if(phase==3){const bool ok=!frame->active.hasPoint;parkedVector.reset();parkedSpans.clear();return ok;}
+    return JNI_FALSE;
+}
+
+namespace {
+// Host-only consumer of the source receipt. No EGL surface, GPU or claims
+// about physical presentation. It exercises the backend ownership contract.
+std::optional<tablet::VectorFrameLease> vectorLease;
+uint64_t vectorResourceDestructions=0;
+struct HostVectorBase final : tablet::VectorBaseResource {
+    explicit HostVectorBase(tablet::VectorBaseStamp s):VectorBaseResource(s){}
+    ~HostVectorBase() override{++vectorResourceDestructions;}
+};
+}
+extern "C" JNIEXPORT jboolean JNICALL Java_com_infinipaint_storage_StageAHostTest_vectorConsumer(JNIEnv*,jclass,jboolean enable){return tablet::selectVectorConsumer(enable);}
+extern "C" JNIEXPORT jlong JNICALL Java_com_infinipaint_storage_StageAHostTest_vectorGeneration(JNIEnv*,jclass){return jlong(tablet::vectorConsumerGeneration());}
+extern "C" JNIEXPORT jboolean JNICALL Java_com_infinipaint_storage_StageAHostTest_vectorInvalidate(JNIEnv*,jclass){return tablet::invalidateVectorConsumer();}
+extern "C" JNIEXPORT jboolean JNICALL Java_com_infinipaint_storage_StageAHostTest_vectorAcquire(JNIEnv*,jclass,jlong hi,jlong lo,jlong scene,jlong generation,jlong serial,jlong revision,jdouble left,jdouble top,jdouble right,jdouble bottom){
+    tablet::VectorBaseStamp stamp{};for(int i=0;i<8;++i){stamp.doc[i]=uint8_t(uint64_t(hi)>>(56-i*8));stamp.doc[8+i]=uint8_t(uint64_t(lo)>>(56-i*8));}
+    stamp.scene=uint64_t(scene);stamp.generation=uint64_t(generation);stamp.serial=uint64_t(serial);stamp.revision=revision;
+    stamp.left=left;stamp.top=top;stamp.right=right;stamp.bottom=bottom;
+    try{
+        auto resource=std::make_shared<HostVectorBase>(stamp);
+        auto candidate=tablet::tryVectorFrame(resource);
+        if(!candidate)return JNI_FALSE;
+        if(vectorLease)std::abort();
+        vectorLease.emplace(std::move(*candidate));
+        // The frame now owns the backend resource even if producer drops it.
+        return resource.use_count()==2?JNI_TRUE:JNI_FALSE;
+    }catch(const std::bad_alloc&){return JNI_FALSE;}
+}
+extern "C" JNIEXPORT jboolean JNICALL Java_com_infinipaint_storage_StageAHostTest_vectorAck(JNIEnv*,jclass){return vectorLease&&vectorLease->acknowledgePresented();}
+extern "C" JNIEXPORT void JNICALL Java_com_infinipaint_storage_StageAHostTest_vectorRelease(JNIEnv*,jclass){vectorLease.reset();}
+extern "C" JNIEXPORT jlongArray JNICALL Java_com_infinipaint_storage_StageAHostTest_vectorFrameInfo(JNIEnv* env,jclass){
+    if(!vectorLease)return nullptr;
+    const auto& f=vectorLease->live();const auto& active=f.active;
+    const auto* last=f.count?&f.changes[f.count-1]:nullptr;
+    const std::array<jlong,16> data{jlong(f.base),jlong(f.visible),jlong(f.count),jlong(active.stable.size()),jlong(bool(active.tail)),jlong(active.hasPoint),
+        jlong(last&&last->ink?last->ink->samples.size():0),jlong(last&&last->clear),jlong(vectorLease->base().revision),jlong(f.sequence),jlong(vectorResourceDestructions),jlong(active.tailRevision),jlong(last?last->sealed.stable.size():0),jlong(last?last->sealed.id:0),jlong(last&&last->sealed.tail),jlong(last&&vectorLease->appendVisible(f.count-1))};
+    auto out=env->NewLongArray(data.size());if(out)env->SetLongArrayRegion(out,0,data.size(),data.data());return out;
+}

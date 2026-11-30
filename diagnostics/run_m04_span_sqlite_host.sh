@@ -22,7 +22,7 @@ cp diagnostics/m04_viewport_coordinator_test.java "$t/ViewportCoordinatorTest.ja
 cp diagnostics/m04_paged_sqlite_host_test.java "$t/PagedSqliteHostTest.java"
 "$JAVA_HOME/bin/javac" --release 17 -Xlint:all -Werror -d "$t" $(find diagnostics/test_support/android_sqlite -name '*.java') \
     app/src/main/java/com/infinipaint/storage/StorePort.java app/src/main/java/com/infinipaint/storage/SpanPort.java \
-    app/src/main/java/com/infinipaint/storage/CanonicalSave.java app/src/main/java/com/infinipaint/storage/PagedPort.java app/src/main/java/com/infinipaint/storage/DocumentDatabase.java app/src/main/java/com/infinipaint/storage/ViewportCoordinator.java "$t/SpanJniHostTest.java" "$t/SpanSqliteHostTest.java" "$t/ViewportCoordinatorTest.java" "$t/PagedSqliteHostTest.java"
+    app/src/main/java/com/infinipaint/storage/CanonicalSave.java app/src/main/java/com/infinipaint/storage/PagedPort.java app/src/main/java/com/infinipaint/storage/DocumentDatabase.java app/src/main/java/com/infinipaint/storage/VectorScenePort.java app/src/main/java/com/infinipaint/storage/ViewportCoordinator.java "$t/SpanJniHostTest.java" "$t/SpanSqliteHostTest.java" "$t/ViewportCoordinatorTest.java" "$t/PagedSqliteHostTest.java"
 if [ "${IP_SPAN_SANITIZE:-0}" = 1 ]; then
     runtime=$($CXX -print-file-name=libclang_rt.asan-x86_64.so)
     # Instrument the native application library, not the JVM or SQLite shim.
@@ -30,6 +30,10 @@ if [ "${IP_SPAN_SANITIZE:-0}" = 1 ]; then
     export LD_LIBRARY_PATH="$(dirname "$runtime")${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
     export ASAN_OPTIONS="detect_leaks=0:halt_on_error=1"
     export UBSAN_OPTIONS="halt_on_error=1:print_stacktrace=1"
+fi
+if [ "${1:-}" = large-vector ]; then
+    "$JAVA_HOME/bin/java" -Xcheck:jni -Djava.library.path="$t" -cp "$t" com.infinipaint.storage.SpanSqliteHostTest large-vector
+    exit 0
 fi
 "$JAVA_HOME/bin/java" -Xcheck:jni -Djava.library.path="$t" -cp "$t" com.infinipaint.storage.SpanSqliteHostTest
 

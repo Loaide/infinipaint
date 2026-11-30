@@ -36,7 +36,7 @@ void glDisable(GLenum);void glScissor(GLint,GLint,GLsizei,GLsizei);void glColorM
 void glBlendEquation(GLenum);void glBlendFuncSeparate(GLenum,GLenum,GLenum,GLenum);void glUniform1i(GLint,GLint);
 const unsigned char* glGetString(GLenum);void glGetIntegerv(GLenum,GLint*);
 GLenum glGetError(void);
-GLuint glCreateShader(GLenum);void glShaderSource(GLuint,GLsizei,const GLchar*const*,const GLint*);void glCompileShader(GLuint);void glGetShaderiv(GLuint,GLenum,GLint*);void glGetShaderInfoLog(GLuint,GLsizei,GLsizei*,GLchar*);void glDeleteShader(GLuint);GLuint glCreateProgram(void);void glAttachShader(GLuint,GLuint);void glBindAttribLocation(GLuint,GLuint,const GLchar*);void glLinkProgram(GLuint);void glGetProgramiv(GLuint,GLenum,GLint*);void glGetProgramInfoLog(GLuint,GLsizei,GLsizei*,GLchar*);void glDeleteProgram(GLuint);GLboolean glIsProgram(GLuint);GLboolean glIsBuffer(GLuint);void glDeleteBuffers(GLsizei,const GLuint*);void glGenBuffers(GLsizei,GLuint*);void glBindBuffer(GLenum,GLuint);void glBufferData(GLenum,GLsizeiptr,const void*,GLenum);void glBufferSubData(GLenum,GLintptr,GLsizeiptr,const void*);void glViewport(GLint,GLint,GLsizei,GLsizei);GLint glGetAttribLocation(GLuint,const GLchar*);GLint glGetUniformLocation(GLuint,const GLchar*);void glUseProgram(GLuint);void glUniform4f(GLint,GLfloat,GLfloat,GLfloat,GLfloat);void glUniform2f(GLint,GLfloat,GLfloat);void glUniform1f(GLint,GLfloat);void glVertexAttribPointer(GLuint,GLint,GLenum,GLboolean,GLsizei,const void*);void glEnableVertexAttribArray(GLuint);void glDrawArrays(GLenum,GLint,GLsizei);void glClearColor(GLfloat,GLfloat,GLfloat,GLfloat);void glClear(GLbitfield);void glEnable(GLenum);void glBlendFunc(GLenum,GLenum);
+GLuint glCreateShader(GLenum);void glShaderSource(GLuint,GLsizei,const GLchar*const*,const GLint*);void glCompileShader(GLuint);void glGetShaderiv(GLuint,GLenum,GLint*);void glGetShaderInfoLog(GLuint,GLsizei,GLsizei*,GLchar*);void glDeleteShader(GLuint);GLuint glCreateProgram(void);void glAttachShader(GLuint,GLuint);void glBindAttribLocation(GLuint,GLuint,const GLchar*);void glLinkProgram(GLuint);void glGetProgramiv(GLuint,GLenum,GLint*);void glGetProgramInfoLog(GLuint,GLsizei,GLsizei*,GLchar*);void glDeleteProgram(GLuint);GLboolean glIsProgram(GLuint);GLboolean glIsBuffer(GLuint);void glDeleteBuffers(GLsizei,const GLuint*);void glGenBuffers(GLsizei,GLuint*);void glBindBuffer(GLenum,GLuint);void glBufferData(GLenum,GLsizeiptr,const void*,GLenum);void glBufferSubData(GLenum,GLintptr,GLsizeiptr,const void*);void glViewport(GLint,GLint,GLsizei,GLsizei);GLint glGetAttribLocation(GLuint,const GLchar*);GLint glGetUniformLocation(GLuint,const GLchar*);void glUseProgram(GLuint);void glUniform4f(GLint,GLfloat,GLfloat,GLfloat,GLfloat);void glUniform4fv(GLint,GLsizei,const GLfloat*);void glUniform2f(GLint,GLfloat,GLfloat);void glUniform1f(GLint,GLfloat);void glVertexAttribPointer(GLuint,GLint,GLenum,GLboolean,GLsizei,const void*);void glEnableVertexAttribArray(GLuint);void glDrawArrays(GLenum,GLint,GLsizei);void glClearColor(GLfloat,GLfloat,GLfloat,GLfloat);void glClear(GLbitfield);void glEnable(GLenum);void glBlendFunc(GLenum,GLenum);
 #ifdef __cplusplus
 }
 #endif
@@ -91,10 +91,17 @@ void glClearDepthf(GLfloat);void glDepthRangef(GLfloat,GLfloat);void glDepthFunc
 
 
 #define GL_TEXTURE1 0x84C1
+#define GL_BYTE 0x1400
+#define GL_UNSIGNED_SHORT 0x1403
+#define GL_ELEMENT_ARRAY_BUFFER 0x8893
+#define GL_SRC_ALPHA 0x0302
+#define GL_SAMPLE_BUFFERS 0x80A8
 #ifdef __cplusplus
 extern "C" {
 #endif
 void glCopyTexSubImage2D(GLenum,GLint,GLint,GLint,GLint,GLint,GLsizei,GLsizei);
+void glDrawElements(GLenum,GLsizei,GLenum,const void*);
+void glDisableVertexAttribArray(GLuint);
 #ifdef __cplusplus
 }
 #endif

@@ -1,0 +1,409 @@
+M04 Navigation Performance Correction — actual host logs
+Linux x86_64, GCC 14.2, OpenJDK 21.0.12.1 (Java --release 17), Mesa 25.0.7 llvmpipe.
+No Android build/device execution.
+
+=== Initial interrupted implementation (expected failure; not final) ===
+Exit: 1 (initial failure)
+verified Stage A coverage path: max_blend=1
+IP_DOC_OPEN: Activation b57a8d69-c596-4eb9-ba5d-5cad35e3c8e7 load
+IP_DOC_OPEN: Activation b57a8d69-c596-4eb9-ba5d-5cad35e3c8e7 reserve
+IP_DOC_OPEN: Activation b57a8d69-c596-4eb9-ba5d-5cad35e3c8e7 stage
+IP_DOC_OPEN: Activation b57a8d69-c596-4eb9-ba5d-5cad35e3c8e7 select
+IP_DOC_OPEN: Activation b57a8d69-c596-4eb9-ba5d-5cad35e3c8e7 publish
+PASS looped pen 120/120 current; cold request-to-readback 35 ms; warm readback p50/p95/p99/max 1.05/1.34/1.81/4.40 ms; draws/frame 36.00; base uploads=0, buffer allocations=0, canonical reads=0
+verified Stage A coverage path: max_blend=1
+IP_DOC_OPEN: Activation ce1f9f7d-38a9-4b01-90b2-f87a4a9ff57e load
+IP_DOC_OPEN: Activation ce1f9f7d-38a9-4b01-90b2-f87a4a9ff57e reserve
+IP_DOC_OPEN: Activation ce1f9f7d-38a9-4b01-90b2-f87a4a9ff57e stage
+IP_DOC_OPEN: Activation ce1f9f7d-38a9-4b01-90b2-f87a4a9ff57e select
+IP_DOC_OPEN: Activation ce1f9f7d-38a9-4b01-90b2-f87a4a9ff57e publish
+Exception in thread "main" java.lang.AssertionError: cold exact differences=1068 max=4
+	at com.infinipaint.storage.StageAHostTest.check(StageAHostTest.java:14)
+	at com.infinipaint.storage.StageAHostTest.equal(StageAHostTest.java:15)
+	at com.infinipaint.storage.NavigationHostTest.run(NavigationHostTest.java:40)
+	at com.infinipaint.storage.NavigationHostTest.main(NavigationHostTest.java:63)
+
+
+=== bash diagnostics/run_m04_stage_a_host.sh navigation-suite ===
+Exit: 0
+verified Stage A coverage path: max_blend=1
+IP_DOC_OPEN: Activation dcd062cb-00c5-48b4-a8c7-7e53a2b59064 load
+IP_DOC_OPEN: Activation dcd062cb-00c5-48b4-a8c7-7e53a2b59064 reserve
+IP_DOC_OPEN: Activation dcd062cb-00c5-48b4-a8c7-7e53a2b59064 stage
+IP_DOC_OPEN: Activation dcd062cb-00c5-48b4-a8c7-7e53a2b59064 select
+IP_DOC_OPEN: Activation dcd062cb-00c5-48b4-a8c7-7e53a2b59064 publish
+PASS looped pen 120/120 current; cold request-to-readback 52 ms; warm readback p50/p95/p99/max 1.61/4.45/6.63/6.70 ms; draws/frame 36.00; base uploads=0, buffer allocations=0, canonical reads=0
+verified Stage A coverage path: max_blend=1
+IP_DOC_OPEN: Activation 76614331-2848-4eb4-8903-d95c6d246b40 load
+IP_DOC_OPEN: Activation 76614331-2848-4eb4-8903-d95c6d246b40 reserve
+IP_DOC_OPEN: Activation 76614331-2848-4eb4-8903-d95c6d246b40 stage
+IP_DOC_OPEN: Activation 76614331-2848-4eb4-8903-d95c6d246b40 select
+IP_DOC_OPEN: Activation 76614331-2848-4eb4-8903-d95c6d246b40 publish
+PASS 40032 device fixture 120/120 current; cold request-to-readback 3287 ms; warm readback p50/p95/p99/max 13.96/20.20/26.89/43.80 ms; draws/frame 625.00; base uploads=0, buffer allocations=0, canonical reads=0
+verified Stage A coverage path: max_blend=1
+verified Stage A coverage path: max_blend=1
+PASS real production JNI pen -> paged owner -> SQLite -> coordinator -> GL: pending append parity, nonblocking pen during pinned read, live/cancel, undo/redo/Clear/eraser, coverage hold, failed switch, context recreation, 32-slot admission/backpressure and recovery, exact reopen
+verified Stage A coverage path: max_blend=1
+IP_DOC_OPEN: 1 accepted selected active=null
+IP_DOC_OPEN: 1 catalog
+IP_DOC_OPEN: 1 flush previous document
+IP_DOC_OPEN: 1 resolve selected
+IP_DOC_OPEN: 1 view target=62bc29f1-1ccf-4fc2-ae2e-4db2ec870d6b
+IP_DOC_OPEN: 1 activate target=62bc29f1-1ccf-4fc2-ae2e-4db2ec870d6b
+IP_DOC_OPEN: 1 worker completed target=62bc29f1-1ccf-4fc2-ae2e-4db2ec870d6b same=false
+IP_DOC_OPEN: 1 activated 62bc29f1-1ccf-4fc2-ae2e-4db2ec870d6b
+IP_DOC_OPEN: 2 accepted create active=62bc29f1-1ccf-4fc2-ae2e-4db2ec870d6b
+IP_DOC_OPEN: 2 catalog
+IP_DOC_OPEN: 2 flush previous document
+IP_DOC_OPEN: 2 resolve create
+IP_DOC_OPEN: 2 view target=8ee17677-0a86-42c7-b978-92df9399e68c
+IP_DOC_OPEN: 2 activate target=8ee17677-0a86-42c7-b978-92df9399e68c
+IP_DOC_OPEN: 2 worker completed target=8ee17677-0a86-42c7-b978-92df9399e68c same=false
+IP_DOC_OPEN: 2 activated 8ee17677-0a86-42c7-b978-92df9399e68c
+IP_DOC_OPEN: 3 accepted next active=8ee17677-0a86-42c7-b978-92df9399e68c
+IP_DOC_OPEN: 3 catalog
+IP_DOC_OPEN: 3 flush previous document
+IP_DOC_OPEN: 3 resolve next
+IP_DOC_OPEN: 3 view target=62bc29f1-1ccf-4fc2-ae2e-4db2ec870d6b
+IP_DOC_OPEN: 3 activate target=62bc29f1-1ccf-4fc2-ae2e-4db2ec870d6b
+IP_DOC_OPEN: 3 worker completed target=62bc29f1-1ccf-4fc2-ae2e-4db2ec870d6b same=false
+IP_DOC_OPEN: 3 activated 62bc29f1-1ccf-4fc2-ae2e-4db2ec870d6b
+PASS actual EditorStore scheduling: paged activation, background SQLite saves, undo/redo, camera, document switching, no idle redraw callbacks; frames=20
+verified Stage A coverage path: max_blend=1
+IP_DOC_OPEN: Activation 0915b908-abbd-46cf-a017-8cfd38075a4f load
+IP_DOC_OPEN: Activation 0915b908-abbd-46cf-a017-8cfd38075a4f reserve
+IP_DOC_OPEN: Activation 0915b908-abbd-46cf-a017-8cfd38075a4f stage
+IP_DOC_OPEN: Activation 0915b908-abbd-46cf-a017-8cfd38075a4f select
+IP_DOC_OPEN: Activation 0915b908-abbd-46cf-a017-8cfd38075a4f publish
+IP_DOC_OPEN: 1 accepted selected active=null
+IP_DOC_OPEN: 1 catalog
+IP_DOC_OPEN: 1 flush previous document
+IP_DOC_OPEN: 1 resolve selected
+IP_DOC_OPEN: 1 view target=0915b908-abbd-46cf-a017-8cfd38075a4f
+IP_DOC_OPEN: 1 activate target=0915b908-abbd-46cf-a017-8cfd38075a4f
+IP_DOC_OPEN: 1 worker completed target=0915b908-abbd-46cf-a017-8cfd38075a4f same=false
+IP_DOC_OPEN: 1 activated 0915b908-abbd-46cf-a017-8cfd38075a4f
+PASS actual EditorStore dense automatic overflow, vector return, exact dense reopen of viewport, no idle redraw callbacks; frames=651
+verified Stage A coverage path: max_blend=1
+IP_DOC_OPEN: Activation edcf20df-e600-4011-bbda-fcd25f7fd86e load
+IP_DOC_OPEN: Activation edcf20df-e600-4011-bbda-fcd25f7fd86e reserve
+IP_DOC_OPEN: Activation edcf20df-e600-4011-bbda-fcd25f7fd86e stage
+IP_DOC_OPEN: Activation edcf20df-e600-4011-bbda-fcd25f7fd86e select
+IP_DOC_OPEN: Activation edcf20df-e600-4011-bbda-fcd25f7fd86e publish
+PASS ordered split vs whole FBO, translucent curved strokes, shuffled paint order, variable pressure, translated geometry: 4 exact frames, 272 pages
+verified Stage A coverage path: max_blend=1
+IP_DOC_OPEN: Activation 64d387bd-976d-4a9d-b61a-a708ed748d1f load
+IP_DOC_OPEN: Activation 64d387bd-976d-4a9d-b61a-a708ed748d1f reserve
+IP_DOC_OPEN: Activation 64d387bd-976d-4a9d-b61a-a708ed748d1f stage
+IP_DOC_OPEN: Activation 64d387bd-976d-4a9d-b61a-a708ed748d1f select
+IP_DOC_OPEN: Activation 64d387bd-976d-4a9d-b61a-a708ed748d1f publish
+verified Stage A coverage path: max_blend=1
+PASS actual ordered production requested=40961 fixture=40961 exact dense pixels, supersession, exact reuse, live preview, visible append, durable recomposition, undo held then exact, context recreate and vector return; ranges=1285 frames=4 aborts=1 transient_peak=65536 elapsed_ms=16978
+verified Stage A coverage path: max_blend=1
+IP_DOC_OPEN: Activation 2b3f5925-b2f6-4999-9ef5-fb7faced2263 load
+IP_DOC_OPEN: Activation 2b3f5925-b2f6-4999-9ef5-fb7faced2263 reserve
+IP_DOC_OPEN: Activation 2b3f5925-b2f6-4999-9ef5-fb7faced2263 stage
+IP_DOC_OPEN: Activation 2b3f5925-b2f6-4999-9ef5-fb7faced2263 select
+IP_DOC_OPEN: Activation 2b3f5925-b2f6-4999-9ef5-fb7faced2263 publish
+PASS actual ordered mixed overflow: 39000 dots + 5 curved strokes (2 x 4097, 3 x 128), exact resident RGBA, ranges=373 transient_peak=32768 elapsed_ms=5642
+verified Stage A coverage path: max_blend=1
+IP_DOC_OPEN: Activation c20610a1-686d-4c0c-b531-b0a059a92429 load
+IP_DOC_OPEN: Activation c20610a1-686d-4c0c-b531-b0a059a92429 reserve
+IP_DOC_OPEN: Activation c20610a1-686d-4c0c-b531-b0a059a92429 stage
+IP_DOC_OPEN: Activation c20610a1-686d-4c0c-b531-b0a059a92429 select
+IP_DOC_OPEN: Activation c20610a1-686d-4c0c-b531-b0a059a92429 publish
+PASS 6000-sample coalesced live ink and base scene, exact preview/seal/settled pixels, combined transfer cap: [104857600, 2752056, 1048576, 1048576, 0, 20, 1, 0, 0, 292512, 3429952, 0, 0, 0, 0, 0, 1, 0, 0, 0, 3569208, 6]
+verified Stage A coverage path: max_blend=1
+IP_DOC_OPEN: Activation 550abf30-dcea-4b6c-b21b-5e45e3abda51 load
+IP_DOC_OPEN: Activation 550abf30-dcea-4b6c-b21b-5e45e3abda51 reserve
+IP_DOC_OPEN: Activation 550abf30-dcea-4b6c-b21b-5e45e3abda51 stage
+IP_DOC_OPEN: Activation 550abf30-dcea-4b6c-b21b-5e45e3abda51 select
+IP_DOC_OPEN: Activation 550abf30-dcea-4b6c-b21b-5e45e3abda51 publish
+PASS mixed n=1000 exact comparisons=16 seed_ms=128 open_ms=288 mean_query_render_ms=9.69 max_ms=39 index_peak=167936 dynamic_peak=1112576
+verified Stage A coverage path: max_blend=1
+PASS real 2880x1800 EGL pbuffer: shared transient lane admits first, refuses overlapping full target, releases, readmits and returns to zero requested bytes [1, 0, 1, 0, 20736000, 20736000, 0, 20736000, 0]
+Warning: extension 'GL_EXT_blend_minmax' cannot be disabled
+verified Stage A coverage path: max_blend=0
+IP_DOC_OPEN: Activation 9aba8e30-4c80-488b-ae89-70936c8d05eb load
+IP_DOC_OPEN: Activation 9aba8e30-4c80-488b-ae89-70936c8d05eb reserve
+IP_DOC_OPEN: Activation 9aba8e30-4c80-488b-ae89-70936c8d05eb stage
+IP_DOC_OPEN: Activation 9aba8e30-4c80-488b-ae89-70936c8d05eb select
+IP_DOC_OPEN: Activation 9aba8e30-4c80-488b-ae89-70936c8d05eb publish
+PASS looped pen 120/120 current; cold request-to-readback 40 ms; warm readback p50/p95/p99/max 10.30/12.94/18.77/42.28 ms; draws/frame 306.00; base uploads=0, buffer allocations=0, canonical reads=0
+verified Stage A coverage path: max_blend=0
+IP_DOC_OPEN: Activation 041a7fa4-9c86-44c9-b190-95e14adba423 load
+IP_DOC_OPEN: Activation 041a7fa4-9c86-44c9-b190-95e14adba423 reserve
+IP_DOC_OPEN: Activation 041a7fa4-9c86-44c9-b190-95e14adba423 stage
+IP_DOC_OPEN: Activation 041a7fa4-9c86-44c9-b190-95e14adba423 select
+IP_DOC_OPEN: Activation 041a7fa4-9c86-44c9-b190-95e14adba423 publish
+PASS 40032 device fixture 120/120 current; cold request-to-readback 3180 ms; warm readback p50/p95/p99/max 12.43/16.06/17.62/46.95 ms; draws/frame 625.00; base uploads=0, buffer allocations=0, canonical reads=0
+Warning: extension 'GL_EXT_blend_minmax' cannot be disabled
+verified Stage A coverage path: max_blend=0
+verified Stage A coverage path: max_blend=0
+PASS real production JNI pen -> paged owner -> SQLite -> coordinator -> GL: pending append parity, nonblocking pen during pinned read, live/cancel, undo/redo/Clear/eraser, coverage hold, failed switch, context recreation, 32-slot admission/backpressure and recovery, exact reopen
+Warning: extension 'GL_EXT_blend_minmax' cannot be disabled
+verified Stage A coverage path: max_blend=0
+IP_DOC_OPEN: 1 accepted selected active=null
+IP_DOC_OPEN: 1 catalog
+IP_DOC_OPEN: 1 flush previous document
+IP_DOC_OPEN: 1 resolve selected
+IP_DOC_OPEN: 1 view target=7763700f-e9da-49f3-bfd3-768d843db574
+IP_DOC_OPEN: 1 activate target=7763700f-e9da-49f3-bfd3-768d843db574
+IP_DOC_OPEN: 1 worker completed target=7763700f-e9da-49f3-bfd3-768d843db574 same=false
+IP_DOC_OPEN: 1 activated 7763700f-e9da-49f3-bfd3-768d843db574
+IP_DOC_OPEN: 2 accepted create active=7763700f-e9da-49f3-bfd3-768d843db574
+IP_DOC_OPEN: 2 catalog
+IP_DOC_OPEN: 2 flush previous document
+IP_DOC_OPEN: 2 resolve create
+IP_DOC_OPEN: 2 view target=0843a622-9fd2-4cce-8dde-8361ef20e600
+IP_DOC_OPEN: 2 activate target=0843a622-9fd2-4cce-8dde-8361ef20e600
+IP_DOC_OPEN: 2 worker completed target=0843a622-9fd2-4cce-8dde-8361ef20e600 same=false
+IP_DOC_OPEN: 2 activated 0843a622-9fd2-4cce-8dde-8361ef20e600
+IP_DOC_OPEN: 3 accepted next active=0843a622-9fd2-4cce-8dde-8361ef20e600
+IP_DOC_OPEN: 3 catalog
+IP_DOC_OPEN: 3 flush previous document
+IP_DOC_OPEN: 3 resolve next
+IP_DOC_OPEN: 3 view target=7763700f-e9da-49f3-bfd3-768d843db574
+IP_DOC_OPEN: 3 activate target=7763700f-e9da-49f3-bfd3-768d843db574
+IP_DOC_OPEN: 3 worker completed target=7763700f-e9da-49f3-bfd3-768d843db574 same=false
+IP_DOC_OPEN: 3 activated 7763700f-e9da-49f3-bfd3-768d843db574
+PASS actual EditorStore scheduling: paged activation, background SQLite saves, undo/redo, camera, document switching, no idle redraw callbacks; frames=20
+Warning: extension 'GL_EXT_blend_minmax' cannot be disabled
+verified Stage A coverage path: max_blend=0
+IP_DOC_OPEN: Activation 4eac1ff3-ea75-4be4-a0f8-5c902566e3b8 load
+IP_DOC_OPEN: Activation 4eac1ff3-ea75-4be4-a0f8-5c902566e3b8 reserve
+IP_DOC_OPEN: Activation 4eac1ff3-ea75-4be4-a0f8-5c902566e3b8 stage
+IP_DOC_OPEN: Activation 4eac1ff3-ea75-4be4-a0f8-5c902566e3b8 select
+IP_DOC_OPEN: Activation 4eac1ff3-ea75-4be4-a0f8-5c902566e3b8 publish
+IP_DOC_OPEN: 1 accepted selected active=null
+IP_DOC_OPEN: 1 catalog
+IP_DOC_OPEN: 1 flush previous document
+IP_DOC_OPEN: 1 resolve selected
+IP_DOC_OPEN: 1 view target=4eac1ff3-ea75-4be4-a0f8-5c902566e3b8
+IP_DOC_OPEN: 1 activate target=4eac1ff3-ea75-4be4-a0f8-5c902566e3b8
+IP_DOC_OPEN: 1 worker completed target=4eac1ff3-ea75-4be4-a0f8-5c902566e3b8 same=false
+IP_DOC_OPEN: 1 activated 4eac1ff3-ea75-4be4-a0f8-5c902566e3b8
+PASS actual EditorStore dense automatic overflow, vector return, exact dense reopen of viewport, no idle redraw callbacks; frames=651
+Warning: extension 'GL_EXT_blend_minmax' cannot be disabled
+verified Stage A coverage path: max_blend=0
+IP_DOC_OPEN: Activation 0c5c8b9e-11fc-469a-a472-858f903d7567 load
+IP_DOC_OPEN: Activation 0c5c8b9e-11fc-469a-a472-858f903d7567 reserve
+IP_DOC_OPEN: Activation 0c5c8b9e-11fc-469a-a472-858f903d7567 stage
+IP_DOC_OPEN: Activation 0c5c8b9e-11fc-469a-a472-858f903d7567 select
+IP_DOC_OPEN: Activation 0c5c8b9e-11fc-469a-a472-858f903d7567 publish
+PASS ordered split vs whole FBO, translucent curved strokes, shuffled paint order, variable pressure, translated geometry: 4 exact frames, 272 pages
+Warning: extension 'GL_EXT_blend_minmax' cannot be disabled
+verified Stage A coverage path: max_blend=0
+IP_DOC_OPEN: Activation 5f7ae719-cc78-40ce-bb7f-10cad79b167e load
+IP_DOC_OPEN: Activation 5f7ae719-cc78-40ce-bb7f-10cad79b167e reserve
+IP_DOC_OPEN: Activation 5f7ae719-cc78-40ce-bb7f-10cad79b167e stage
+IP_DOC_OPEN: Activation 5f7ae719-cc78-40ce-bb7f-10cad79b167e select
+IP_DOC_OPEN: Activation 5f7ae719-cc78-40ce-bb7f-10cad79b167e publish
+verified Stage A coverage path: max_blend=0
+PASS actual ordered production requested=40961 fixture=40961 exact dense pixels, supersession, exact reuse, live preview, visible append, durable recomposition, undo held then exact, context recreate and vector return; ranges=1285 frames=4 aborts=1 transient_peak=129024 elapsed_ms=48337
+Warning: extension 'GL_EXT_blend_minmax' cannot be disabled
+verified Stage A coverage path: max_blend=0
+IP_DOC_OPEN: Activation feedd1a7-0425-4d00-ad7b-8e8492af1500 load
+IP_DOC_OPEN: Activation feedd1a7-0425-4d00-ad7b-8e8492af1500 reserve
+IP_DOC_OPEN: Activation feedd1a7-0425-4d00-ad7b-8e8492af1500 stage
+IP_DOC_OPEN: Activation feedd1a7-0425-4d00-ad7b-8e8492af1500 select
+IP_DOC_OPEN: Activation feedd1a7-0425-4d00-ad7b-8e8492af1500 publish
+PASS actual ordered mixed overflow: 39000 dots + 5 curved strokes (2 x 4097, 3 x 128), exact resident RGBA, ranges=373 transient_peak=64512 elapsed_ms=13894
+Warning: extension 'GL_EXT_blend_minmax' cannot be disabled
+verified Stage A coverage path: max_blend=0
+IP_DOC_OPEN: Activation de4791ed-cc8b-4ff1-8630-f06be126035d load
+IP_DOC_OPEN: Activation de4791ed-cc8b-4ff1-8630-f06be126035d reserve
+IP_DOC_OPEN: Activation de4791ed-cc8b-4ff1-8630-f06be126035d stage
+IP_DOC_OPEN: Activation de4791ed-cc8b-4ff1-8630-f06be126035d select
+IP_DOC_OPEN: Activation de4791ed-cc8b-4ff1-8630-f06be126035d publish
+PASS 6000-sample coalesced live ink and base scene, exact preview/seal/settled pixels, combined transfer cap: [104857600, 2752056, 1048576, 1048576, 0, 20, 1, 0, 0, 292512, 3429952, 0, 0, 0, 0, 0, 1, 0, 0, 0, 3569208, 6]
+Warning: extension 'GL_EXT_blend_minmax' cannot be disabled
+verified Stage A coverage path: max_blend=0
+IP_DOC_OPEN: Activation 381a5e08-6b2e-43b3-960d-601d4f90b0f6 load
+IP_DOC_OPEN: Activation 381a5e08-6b2e-43b3-960d-601d4f90b0f6 reserve
+IP_DOC_OPEN: Activation 381a5e08-6b2e-43b3-960d-601d4f90b0f6 stage
+IP_DOC_OPEN: Activation 381a5e08-6b2e-43b3-960d-601d4f90b0f6 select
+IP_DOC_OPEN: Activation 381a5e08-6b2e-43b3-960d-601d4f90b0f6 publish
+PASS mixed n=1000 exact comparisons=16 seed_ms=141 open_ms=316 mean_query_render_ms=20.75 max_ms=81 index_peak=167936 dynamic_peak=1112576
+Warning: extension 'GL_EXT_blend_minmax' cannot be disabled
+verified Stage A coverage path: max_blend=0
+PASS real 2880x1800 EGL pbuffer: shared transient lane admits first, refuses overlapping full target, releases, readmits and returns to zero requested bytes [1, 0, 1, 0, 21450240, 21450240, 0, 21450240, 0]
+
+
+=== bash diagnostics/run_m04_stage_a_host.sh navigation (shared fixture retest) ===
+Exit: 0
+verified Stage A coverage path: max_blend=1
+IP_DOC_OPEN: Activation f2f43a4b-a649-4145-a73b-1c6f41db39e4 load
+IP_DOC_OPEN: Activation f2f43a4b-a649-4145-a73b-1c6f41db39e4 reserve
+IP_DOC_OPEN: Activation f2f43a4b-a649-4145-a73b-1c6f41db39e4 stage
+IP_DOC_OPEN: Activation f2f43a4b-a649-4145-a73b-1c6f41db39e4 select
+IP_DOC_OPEN: Activation f2f43a4b-a649-4145-a73b-1c6f41db39e4 publish
+PASS looped pen 120/120 current; cold request-to-readback 41 ms; warm readback p50/p95/p99/max 1.07/1.98/2.40/2.43 ms; draws/frame 36.00; base uploads=0, buffer allocations=0, canonical reads=0
+verified Stage A coverage path: max_blend=1
+IP_DOC_OPEN: Activation 00cdb7b2-327b-4a5c-8659-909eaacb9270 load
+IP_DOC_OPEN: Activation 00cdb7b2-327b-4a5c-8659-909eaacb9270 reserve
+IP_DOC_OPEN: Activation 00cdb7b2-327b-4a5c-8659-909eaacb9270 stage
+IP_DOC_OPEN: Activation 00cdb7b2-327b-4a5c-8659-909eaacb9270 select
+IP_DOC_OPEN: Activation 00cdb7b2-327b-4a5c-8659-909eaacb9270 publish
+PASS 40032 device fixture 120/120 current; cold request-to-readback 3267 ms; warm readback p50/p95/p99/max 15.50/22.52/27.53/28.89 ms; draws/frame 625.00; base uploads=0, buffer allocations=0, canonical reads=0
+Warning: extension 'GL_EXT_blend_minmax' cannot be disabled
+verified Stage A coverage path: max_blend=0
+IP_DOC_OPEN: Activation 3f7331b8-013d-4a6b-abf2-7fcdf9041062 load
+IP_DOC_OPEN: Activation 3f7331b8-013d-4a6b-abf2-7fcdf9041062 reserve
+IP_DOC_OPEN: Activation 3f7331b8-013d-4a6b-abf2-7fcdf9041062 stage
+IP_DOC_OPEN: Activation 3f7331b8-013d-4a6b-abf2-7fcdf9041062 select
+IP_DOC_OPEN: Activation 3f7331b8-013d-4a6b-abf2-7fcdf9041062 publish
+PASS looped pen 120/120 current; cold request-to-readback 49 ms; warm readback p50/p95/p99/max 12.84/16.12/19.97/22.28 ms; draws/frame 306.00; base uploads=0, buffer allocations=0, canonical reads=0
+verified Stage A coverage path: max_blend=0
+IP_DOC_OPEN: Activation 324ff2aa-661b-4a63-ab75-db53cf85bc24 load
+IP_DOC_OPEN: Activation 324ff2aa-661b-4a63-ab75-db53cf85bc24 reserve
+IP_DOC_OPEN: Activation 324ff2aa-661b-4a63-ab75-db53cf85bc24 stage
+IP_DOC_OPEN: Activation 324ff2aa-661b-4a63-ab75-db53cf85bc24 select
+IP_DOC_OPEN: Activation 324ff2aa-661b-4a63-ab75-db53cf85bc24 publish
+PASS 40032 device fixture 120/120 current; cold request-to-readback 2982 ms; warm readback p50/p95/p99/max 12.01/13.97/15.02/32.49 ms; draws/frame 625.00; base uploads=0, buffer allocations=0, canonical reads=0
+
+
+=== Independent production GLES pixel suite: bash diagnostics/run_m04_host_pixels.sh ===
+Exit: 0
+GL_VERSION=OpenGL ES 2.0 Mesa 25.0.7-2 GL_RENDERER=llvmpipe (LLVM 19.1.7, 256 bits)
+verified context coverage path: max_blend=1
+mode=0 live width_px=1.83/2.96/4.06/5.22
+mode=0 completed width_px=1.83/2.96/4.06/5.22
+mode=0 pen_up changed_pixels=0 sum_max_rgb_delta=0
+mode=2 live width_px=1.84/2.97/4.07/5.25
+mode=2 completed width_px=1.84/2.97/4.07/5.25
+mode=2 pen_up changed_pixels=0 sum_max_rgb_delta=0
+composite order probe red: thick_only=51 thick_last=51 thin_last=85
+equivalent path max RGB delta=0/255
+equivalent path max RGB delta=0/255
+equivalent path max RGB delta=0/255
+equivalent path max RGB delta=0/255
+PASS: 300-sample live paged prefix and sealed four-mode context parity
+PASS: v1 codec and reconstruction vertex bytes + 4-mode RGBA parity
+PASS: 4097-sample canonical chunk boundary, exact vertex bytes, 48 four-mode RGBA comparisons after context recreation
+PASS: 96 exact refined RGBA frames, actual span rows=170 skipped_vertices=2419380 builds=2 queries=15
+PASS: production localized compaction after 257 moved records, exact viewport RGBA and visible witness, zero rebuilds
+PASS spatial RGBA fixture: 171 extra exact comparisons, multi-page crossings, alpha, zoom, motion, context, disk fault, epoch, overlay and counted middle-splice undo/redo
+PASS: 40K compact coverage_mode=1 120 warm frames, bounded palette indexed draws/frame, zero uploads, exact RGBA; wall 1449.1 ms
+PASS: production GLES2 shader, pressure dots/taper, pen-up, and completed order
+PASS: 381 matched-plan versus exact-fallback RGBA frames
+Warning: extension 'GL_EXT_blend_minmax' cannot be disabled
+GL_VERSION=OpenGL ES 2.0 Mesa 25.0.7-2 GL_RENDERER=llvmpipe (LLVM 19.1.7, 256 bits)
+verified context coverage path: max_blend=0
+mode=0 live width_px=1.88/3.00/4.00/5.25
+mode=0 completed width_px=1.88/3.00/4.00/5.25
+mode=0 pen_up changed_pixels=0 sum_max_rgb_delta=0
+mode=2 live width_px=1.88/3.00/4.12/5.25
+mode=2 completed width_px=1.88/3.00/4.12/5.25
+mode=2 pen_up changed_pixels=0 sum_max_rgb_delta=0
+composite order probe red: thick_only=51 thick_last=51 thin_last=85
+equivalent path max RGB delta=0/255
+equivalent path max RGB delta=0/255
+equivalent path max RGB delta=0/255
+equivalent path max RGB delta=0/255
+diagonal taper fallback vs MAX max RGB delta=8/255
+PASS: 300-sample live paged prefix and sealed four-mode context parity
+PASS: v1 codec and reconstruction vertex bytes + 4-mode RGBA parity
+PASS: 4097-sample canonical chunk boundary, exact vertex bytes, 48 four-mode RGBA comparisons after context recreation
+PASS: 96 exact refined RGBA frames, actual span rows=170 skipped_vertices=2419380 builds=2 queries=15
+PASS: production localized compaction after 257 moved records, exact viewport RGBA and visible witness, zero rebuilds
+PASS spatial RGBA fixture: 171 extra exact comparisons, multi-page crossings, alpha, zoom, motion, context, disk fault, epoch, overlay and counted middle-splice undo/redo
+PASS: 40K compact coverage_mode=0 120 warm frames, bounded palette indexed draws/frame, zero uploads, exact RGBA; wall 1633.9 ms
+PASS: production GLES2 shader, pressure dots/taper, pen-up, and completed order
+PASS: 381 matched-plan versus exact-fallback RGBA frames
+
+
+=== bash diagnostics/run_m04_viewport_exchange.sh ===
+Exit: 0
+PASS viewport allocator: exact capacity, refusal, retained capacity, move/swap, 64 concurrent admission races, zero outstanding bytes
+PASS viewport coverage: 50000 independent containment cases (4334 inside / 45666 outside), boundary, identity, zoom, resize and collapsed window rejection
+PASS immutable ordered paint runs: 64 randomized fixtures, exact palette slots, alpha, contiguous index boundaries, monochrome batches and retirement
+PASS prefetched proof: reuse only after commit, refresh guard, obsolete candidate retirement, revision/context invalidation
+PASS dense proof: exact mapping reuse, stale candidate cannot evict, conditional retirement, vector reuse clears proof
+PASS viewport exchange: 500 concurrent supersession/cancellation barriers, v1 prefix rejection, forged stamp, credit, empty commit, duplicate commit rejection, explicit cancellation
+
+
+=== bash diagnostics/run_m04_span_sqlite_host.sh ===
+Exit: 0
+PASS bounded linked read-ahead: 257 shuffled IDs, page boundaries, inline and long chunk fallback, warm parity, cancellation, extra/missing chunk, wrong digest and broken link rejected before derived mutation
+PASS bounded point read: inline 1/128 samples, strict 129 fallback, extra/missing chunk, corrupt digest and broken neighbor rejected after activation; exact recovery
+PASS actual DocumentDatabase + host SQLite: rollback, reservation, append, idempotent retry, multi-row remove/replace, geometry identity restore, durable reopen, Clear stale/rebuild, 64 randomized exact edit comparisons, >256-group edit overflow + canonical recovery, selected document preserved
+PASS native wire lease: pre-commit privacy, read transaction failure, supersession at transaction end, zero retained wire, exact retry
+PASS ordered native range lease: 2 pages, 1926 vertices, pinned per-page transaction, GL credit, terminal-only commit, late read fault, cancel and restart
+PASS viewport coordinator: query provenance and collapsed window rejection, 10000 coalesced intents, one pending callback, GL credit backpressure, stale claim, empty view, context supersession, cancel, UUID/revision rejection, canonical edit, rejected post recovery; worker reads=9 failures=4 wakeups=6
+PASS production warm camera: full margin, no redundant demand or wake, obsolete claim rejected, revision and context pinned
+PASS cold camera: one build during movement, no upload polling, newest-only follow-up after failed install
+PASS storage-backed eraser: 68 independent whole-record oracle gestures, 41 hits / 27 misses / 292 selected stroke removals, topmost overlap, long span, translated pressure, exact undo and canonical bytes, late cancel, invalid input, bounded work rejection and recovery
+PASS 9,001-candidate multi-page eraser, exact two selected records and durable undo
+PASS 4,200 selected strokes in one atomic erase and durable exact undo
+PASS paged native owner + actual Java canonical writer + host SQLite: pending append/undo/redo, ordered saves, grouped remove/undo/redo, late input callback fault, burned ID, Clear/undo, exact canonical bytes and durable reopen
+
+
+=== bash diagnostics/run_m04_stage_a_host.sh boundary ===
+Exit: 0
+verified Stage A coverage path: max_blend=1
+IP_DOC_OPEN: Activation 83b0e189-5854-473e-845c-c0cb2393b4be load
+IP_DOC_OPEN: Activation 83b0e189-5854-473e-845c-c0cb2393b4be reserve
+IP_DOC_OPEN: Activation 83b0e189-5854-473e-845c-c0cb2393b4be stage
+IP_DOC_OPEN: Activation 83b0e189-5854-473e-845c-c0cb2393b4be select
+IP_DOC_OPEN: Activation 83b0e189-5854-473e-845c-c0cb2393b4be publish
+IP_DOC_OPEN: Activation ba1af8d0-7eae-4825-8add-859240e20312 load
+IP_DOC_OPEN: Activation ba1af8d0-7eae-4825-8add-859240e20312 reserve
+IP_DOC_OPEN: Activation ba1af8d0-7eae-4825-8add-859240e20312 stage
+IP_DOC_OPEN: Activation ba1af8d0-7eae-4825-8add-859240e20312 select
+IP_DOC_OPEN: Activation ba1af8d0-7eae-4825-8add-859240e20312 publish
+PASS compact v3 dense boundary groups=40960 actual_GPU_bytes=5292032 three exact pixel comparisons, GPU peak=10584064 viewport allocation peak=10501120 wire_peak=13598744 point_reads=122880 fallback_chunk_reads=0 elapsed_ms=9433
+verified Stage A coverage path: max_blend=1
+IP_DOC_OPEN: Activation 9036a35b-783d-409f-9de8-3879084ddf0b load
+IP_DOC_OPEN: Activation 9036a35b-783d-409f-9de8-3879084ddf0b reserve
+IP_DOC_OPEN: Activation 9036a35b-783d-409f-9de8-3879084ddf0b stage
+IP_DOC_OPEN: Activation 9036a35b-783d-409f-9de8-3879084ddf0b select
+IP_DOC_OPEN: Activation 9036a35b-783d-409f-9de8-3879084ddf0b publish
+IP_DOC_OPEN: Activation 257121ce-1128-4bf1-b7a8-594de84e0bfb load
+IP_DOC_OPEN: Activation 257121ce-1128-4bf1-b7a8-594de84e0bfb reserve
+IP_DOC_OPEN: Activation 257121ce-1128-4bf1-b7a8-594de84e0bfb stage
+IP_DOC_OPEN: Activation 257121ce-1128-4bf1-b7a8-594de84e0bfb select
+IP_DOC_OPEN: Activation 257121ce-1128-4bf1-b7a8-594de84e0bfb publish
+PASS expanded v2 dense boundary groups=38836 actual_GPU_bytes=8388576 three exact pixel comparisons, GPU peak=16777152 viewport allocation peak=12116832 wire_peak=12893576 point_reads=116508 fallback_chunk_reads=0 elapsed_ms=25511
+verified Stage A coverage path: max_blend=1
+IP_DOC_OPEN: Activation 7655bf45-5692-442d-8116-81dd9e66764d load
+IP_DOC_OPEN: Activation 7655bf45-5692-442d-8116-81dd9e66764d reserve
+IP_DOC_OPEN: Activation 7655bf45-5692-442d-8116-81dd9e66764d stage
+IP_DOC_OPEN: Activation 7655bf45-5692-442d-8116-81dd9e66764d select
+IP_DOC_OPEN: Activation 7655bf45-5692-442d-8116-81dd9e66764d publish
+PASS actual coordinator + native frame loop automatically recovers 40,961-group overflow, preserves legal prior mapping and exact pixels, retires transient frame
+Warning: extension 'GL_EXT_blend_minmax' cannot be disabled
+verified Stage A coverage path: max_blend=0
+IP_DOC_OPEN: Activation 43660b8e-820c-4374-989c-5da179ceb794 load
+IP_DOC_OPEN: Activation 43660b8e-820c-4374-989c-5da179ceb794 reserve
+IP_DOC_OPEN: Activation 43660b8e-820c-4374-989c-5da179ceb794 stage
+IP_DOC_OPEN: Activation 43660b8e-820c-4374-989c-5da179ceb794 select
+IP_DOC_OPEN: Activation 43660b8e-820c-4374-989c-5da179ceb794 publish
+IP_DOC_OPEN: Activation f0a08705-8d5c-49aa-8f95-32a19f2526be load
+IP_DOC_OPEN: Activation f0a08705-8d5c-49aa-8f95-32a19f2526be reserve
+IP_DOC_OPEN: Activation f0a08705-8d5c-49aa-8f95-32a19f2526be stage
+IP_DOC_OPEN: Activation f0a08705-8d5c-49aa-8f95-32a19f2526be select
+IP_DOC_OPEN: Activation f0a08705-8d5c-49aa-8f95-32a19f2526be publish
+PASS compact v3 dense boundary groups=40960 actual_GPU_bytes=5292032 three exact pixel comparisons, GPU peak=10584064 viewport allocation peak=10501120 wire_peak=13598744 point_reads=122880 fallback_chunk_reads=0 elapsed_ms=9628
+verified Stage A coverage path: max_blend=0
+IP_DOC_OPEN: Activation 1bb1c599-9cc8-44fb-9508-444a0cd8c18d load
+IP_DOC_OPEN: Activation 1bb1c599-9cc8-44fb-9508-444a0cd8c18d reserve
+IP_DOC_OPEN: Activation 1bb1c599-9cc8-44fb-9508-444a0cd8c18d stage
+IP_DOC_OPEN: Activation 1bb1c599-9cc8-44fb-9508-444a0cd8c18d select
+IP_DOC_OPEN: Activation 1bb1c599-9cc8-44fb-9508-444a0cd8c18d publish
+IP_DOC_OPEN: Activation 5f5a9978-e0fe-4b2c-b116-16727e80db78 load
+IP_DOC_OPEN: Activation 5f5a9978-e0fe-4b2c-b116-16727e80db78 reserve
+IP_DOC_OPEN: Activation 5f5a9978-e0fe-4b2c-b116-16727e80db78 stage
+IP_DOC_OPEN: Activation 5f5a9978-e0fe-4b2c-b116-16727e80db78 select
+IP_DOC_OPEN: Activation 5f5a9978-e0fe-4b2c-b116-16727e80db78 publish
+PASS expanded v2 dense boundary groups=38836 actual_GPU_bytes=8388576 three exact pixel comparisons, GPU peak=16777152 viewport allocation peak=12116832 wire_peak=12893576 point_reads=116508 fallback_chunk_reads=0 elapsed_ms=50569
+verified Stage A coverage path: max_blend=0
+IP_DOC_OPEN: Activation 7b95ae46-b172-4786-9f30-b04aa217a6d6 load
+IP_DOC_OPEN: Activation 7b95ae46-b172-4786-9f30-b04aa217a6d6 reserve
+IP_DOC_OPEN: Activation 7b95ae46-b172-4786-9f30-b04aa217a6d6 stage
+IP_DOC_OPEN: Activation 7b95ae46-b172-4786-9f30-b04aa217a6d6 select
+IP_DOC_OPEN: Activation 7b95ae46-b172-4786-9f30-b04aa217a6d6 publish
+PASS actual coordinator + native frame loop automatically recovers 40,961-group overflow, preserves legal prior mapping and exact pixels, retires transient frame
+
+
+Guard helper test: PASS CRLF, absent-new-path, refusal without writes, apply and idempotence.

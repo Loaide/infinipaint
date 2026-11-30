@@ -80,26 +80,42 @@ class ViewportExchange {
         if(n==std::numeric_limits<uint64_t>::max())return 0;
         serial_.store(n+1,std::memory_order_release);return n+1;
     }
+    bool denseCovers(const ViewportStamp& target) const noexcept {
+        const auto& s=publishedDense_.stamp;
+        return publishedDense_.serial&&s.width==target.width&&s.height==target.height&&
+            float(s.x)==float(target.x)&&float(s.y)==float(target.y)&&float(s.zoom)==float(target.zoom)&&
+            sameWindow(s.window(),target.window())&&coversViewport(s,s.window(),target);
+    }
+    bool vectorCovers(const ViewportStamp& target) const noexcept {
+        const auto& s=published_.stamp;
+        return published_.serial&&s.width==target.width&&s.height==target.height&&coversViewport(s,publishedCoverage_,target);
+    }
 public:
     enum class Stage {Ready,Obsolete,Busy,Invalid};
+    enum class Covered {Miss=0,Clean=1,Retired=2};
     ViewportTicket request(ViewportStamp stamp) noexcept {
         if(!stamp.valid())return {};
         std::lock_guard lock(mutex_);
         const auto n=nextSerial();desired_=n?ViewportTicket{stamp,n}:ViewportTicket{};orderedSerial_=nextRange_=0;orderedEnd_=false;return desired_;
     }
-    // Reuse only GPU-installed coverage, never a worker candidate. Keep a
-    // refresh guard of 1/8 of the viewport on either side so normal motion
-    // triggers prefetch before crossing the actual 1/4-margin boundary.
-    // Exact-only fallback can reuse the exact mapping but does not pretend
-    // to have a prefetch guard. Linearize with commit/cancel under this lock.
+    // The coordinator requires full target containment, not a speculative
+    // refresh margin. Adopt under the same lock as publication/cancellation.
+    Covered adoptCovered(const ViewportStamp& target) noexcept {
+        std::lock_guard lock(mutex_);
+        const bool dense=denseCovers(target);
+        if(!dense&&!vectorCovers(target))return Covered::Miss;
+        const bool invalidated=desired_.serial&&desired_.serial!=committedSerial_;
+        if(invalidated)nextSerial();
+        desired_={};orderedSerial_=nextRange_=0;orderedEnd_=false;
+        if(!dense)publishedDense_={};
+        return invalidated?Covered::Retired:Covered::Clean;
+    }
+    // Legacy diagnostic: exercise the original inner-band refresh policy.
     bool reuse(ViewportStamp target) noexcept {
         std::lock_guard lock(mutex_);
-        if(publishedDense_.serial&&publishedDense_.stamp.width==target.width&&publishedDense_.stamp.height==target.height&&
-           float(publishedDense_.stamp.x)==float(target.x)&&float(publishedDense_.stamp.y)==float(target.y)&&float(publishedDense_.stamp.zoom)==float(target.zoom)&&
-           sameWindow(publishedDense_.stamp.window(),target.window())&&coversViewport(publishedDense_.stamp,publishedDense_.stamp.window(),target)){nextSerial();desired_={};return true;}
-        if(!published_.serial||published_.stamp.width!=target.width||published_.stamp.height!=target.height||!coversViewport(published_.stamp,publishedCoverage_,target))return false;
-        const auto w=target.window();
-        const double dx=(w.maxX-w.minX)*.125,dy=(w.maxY-w.minY)*.125;
+        if(denseCovers(target)){nextSerial();desired_={};return true;}
+        if(!vectorCovers(target))return false;
+        const auto w=target.window();const double dx=(w.maxX-w.minX)*.125,dy=(w.maxY-w.minY)*.125;
         const spatial::Window guard{w.minX-dx,w.minY-dy,w.maxX+dx,w.maxY+dy};
         if(!sameWindow(w,published_.stamp.window())&&!publishedCoverage_.contains(guard))return false;
         // Vector reuse supersedes the exact-camera dense proof. The GL
@@ -169,9 +185,10 @@ public:
         Stage result=Stage::Invalid;
         try {
             auto cancelled=[&]{return stop()||serial_.load(std::memory_order_acquire)!=t.serial;};
-            // Only an assembled complete (v2) query may publish, not a cursor page.
-            demand(bytes.size()>=batchHeader&&bytes.size()<=completeWireBytes);
-            Reader r{bytes.data()};demand(r.get<uint32_t>()==batchMagic&&r.get<uint32_t>()==2);
+            // Only an assembled complete query may publish, not a cursor page.
+            demand(bytes.size()>=batchHeader&&bytes.size()<=viewportWireBytes);
+            Reader r{bytes.data()};demand(r.get<uint32_t>()==batchMagic);
+            const auto version=r.get<uint32_t>();demand(version==2||version==3);
             candidate=std::make_unique<PreparedViewport>();candidate->ticket=t;candidate->queried=queried;
             candidate->batch=decodeViewportBatch(bytes,t.stamp.revision,queried,cancelled);
             result=cancelled()?Stage::Obsolete:Stage::Ready;

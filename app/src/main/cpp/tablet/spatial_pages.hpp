@@ -30,7 +30,21 @@ using Key=int64_t;
 constexpr size_t pageBytes=16384, spatialFanout=64, orderFanout=256;
 constexpr size_t overlayLimit=256, cacheSlots=32, rankCacheSlots=4096;
 static_assert(rankCacheSlots==4096); // high 12 bits of multiplicative hash
+// Legacy diagnostic default, not the production document/index quota.
 constexpr uint64_t diskLimit=64ull<<20, ramLimit=32ull<<20;
+constexpr uint64_t indexBitmapLimit=8ull<<20;
+constexpr uint64_t maxIndexBytes=(indexBitmapLimit*8-1)*pageBytes;
+// Bounded by representation and validation scratch, not the old 4096 pages.
+inline size_t indexBitmapBytes(uint64_t pages) {
+    if(pages>=indexBitmapLimit*8)throw std::bad_alloc{};
+    return size_t(pages/8+1);
+}
+inline bool testAndSet(std::span<uint8_t> bits,uint64_t page) noexcept {
+    if(page/8>=bits.size())return false;
+    const auto bit=uint8_t(1u<<(page%8));auto& byte=bits[size_t(page/8)];
+    if(byte&bit)return false;
+    byte|=bit;return true;
+}
 struct Box {
     float minX=0,minY=0,maxX=0,maxY=0;
     bool valid() const noexcept {return std::isfinite(minX)&&std::isfinite(minY)&&std::isfinite(maxX)&&std::isfinite(maxY)&&minX<=maxX&&minY<=maxY;}
@@ -314,7 +328,7 @@ struct GenerationState {
     uint64_t sequencePages=0,locatorPages=0,freePages=0,spanGroups=0;
     uint32_t indexKind=1; // 1: coarse whole-stroke, 2: global span groups
     bool valid(uint64_t limit) const noexcept {
-        if(!identity.valid()||(indexKind!=1&&indexKind!=2)||(indexKind==1&&spanGroups)||pages>limit/pageBytes||(indexKind==2&&(spanGroups<count||spanGroups>pages*compactSpanFanout))||freeHead>pages||spatialRoot>pages||sequenceRoot>pages||locatorRoot>pages||
+        if(!identity.valid()||(indexKind!=1&&indexKind!=2)||(indexKind==1&&spanGroups)||pages>maxIndexBytes/pageBytes||pages>limit/pageBytes||(indexKind==2&&(spanGroups<count||spanGroups>pages*compactSpanFanout))||freeHead>pages||spatialRoot>pages||sequenceRoot>pages||locatorRoot>pages||
             sequencePages>pages||locatorPages>pages-sequencePages||freePages>pages-sequencePages-locatorPages||
             count>pages*(indexKind==2?compactLocatorFanout:orderFanout)||tail<0||bool(freeHead)!=bool(freePages))return false;
         if(!count)return !spanGroups&&!tail&&!spatialRoot&&!sequenceRoot&&!locatorRoot&&!sequencePages&&!locatorPages&&freePages==pages;
@@ -387,7 +401,7 @@ class PageFile {
     }
 
 public:
-    explicit PageFile(Stats& s,uint64_t limit=diskLimit,PageBacking* backing=nullptr):stats_(s),limit_(limit),backing_(backing){}
+    explicit PageFile(Stats& s,uint64_t limit=diskLimit,PageBacking* backing=nullptr):stats_(s),limit_(std::min(limit,maxIndexBytes)),backing_(backing){}
     ~PageFile(){reset();}
     PageFile(const PageFile&)=delete;PageFile& operator=(const PageFile&)=delete;
     void reset() noexcept {
@@ -487,6 +501,7 @@ public:
         transaction();backing_->commit(state);transaction_=false;
     }
     uint64_t pages()const noexcept{return pages_;}
+    uint64_t capacityPages()const noexcept{return limit_/pageBytes;}
     uint64_t freeHeadValue()const noexcept{return free_;}
 
 #ifndef __ANDROID__
@@ -795,7 +810,7 @@ class Index {
 public:
     enum class Result { Ok,Unavailable,Cancelled,Overflow };
     explicit Index(Stats& stats,bool(*admits)(size_t)=nullptr,uint64_t ram=ramLimit,uint64_t disk=diskLimit,PageBacking* backing=nullptr):
-        stats_(stats),budget_{stats,admits,ram},file_(stats,std::min(disk,diskLimit),backing),diskLimit_(std::min(disk,diskLimit)),order_(file_,budget_,stats.order),ranked_(Alloc<Ranked>(budget_)){}
+        stats_(stats),budget_{stats,admits,ram},file_(stats,std::min(disk,maxIndexBytes),backing),diskLimit_(std::min(disk,maxIndexBytes)),order_(file_,budget_,stats.order),ranked_(Alloc<Ranked>(budget_)){}
     ~Index(){reset();}
     Index(const Index&)=delete;Index& operator=(const Index&)=delete;
     bool ready() const noexcept {return ready_;}
@@ -854,8 +869,8 @@ public:
             // Fixed page reachability bitmap + bounded rank-membership bitmap.
             // Audit every page before making the roots queryable. No raw/mesh
             // or all-resident ID map is needed; canonical source is separate.
-            std::array<uint8_t,diskLimit/pageBytes+1> marked{};uint64_t markedCount=0;Work w{};
-            auto mark=[&](uint64_t page){if(!page||page>state->pages||marked[page])throw Failure::Invalid;marked[page]=1;++markedCount;};
+            std::vector<uint8_t,Alloc<uint8_t>> marked(indexBitmapBytes(state->pages),0,Alloc<uint8_t>(budget_));uint64_t markedCount=0;Work w{};
+            auto mark=[&](uint64_t page){if(!page||page>state->pages||!testAndSet(marked,page))throw Failure::Invalid;++markedCount;};
             order_.restore(state->sequenceRoot,state->locatorRoot,size_t(state->count),state->tail,state->sequencePages,state->locatorPages,mark,stop,w);
             std::vector<uint8_t,Alloc<uint8_t>> ranks((state->count+7)/8,0,Alloc<uint8_t>(budget_));
             auto checkId=[&](Key key){if(stop())throw Failure::Cancelled;auto rank=order_.rank(key,w,false);if(!rank||rank>state->count)throw Failure::Invalid;--rank;auto bit=uint8_t(1u<<(rank%8));if(ranks[rank/8]&bit)throw Failure::Invalid;ranks[rank/8]|=bit;};

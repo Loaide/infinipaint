@@ -62,6 +62,7 @@ private:
 // Append-only live stroke staging. snapshot() builds the durable curve; tail_preview()
 // refits at most the last four distinct geometric knots (plus stationary samples).
 // Preview is provisional and must be replaced when a new knot arrives.
+struct CurveSpan;
 class IncrementalSplineBuilder {
 public:
     explicit IncrementalSplineBuilder(SplineFitter fitter) : fitter_(std::move(fitter)) {}
@@ -88,6 +89,9 @@ public:
                                1.,double(max_steps));
     }
     [[nodiscard]] std::size_t segment_count() const noexcept { return cached_.segments_.size(); }
+    // Same cached coefficients and pressure semantics as the v1 live mesh.
+    // Caller must provide an existing segment; no full snapshot/refit.
+    [[nodiscard]] CurveSpan curveSpan(std::size_t segment) const noexcept;
     // A provisional, independently fitted tail. NOT geometrically identical to
     // cached segments at its truncated left boundary. The caller must replace
     // provisional geometry; it must not append the preview to stable geometry.

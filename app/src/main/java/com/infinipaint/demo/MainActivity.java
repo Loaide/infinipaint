@@ -132,7 +132,7 @@ public final class MainActivity extends Activity implements EditorStore.Listener
             out.println(prefix+"bytes [uniqueInk,canonicalCharge,retainedMeshes,active,penUpScratchPeak,gpuVbo,"+
                     "gpuVboPeak,historyCharge,saveCharge,savePeak,restoreObservedPeak,uploadScratchPeak,pendingIds,livePublicationCharge,livePublicationChargePeak,publicationRetries] "+
                     java.util.Arrays.toString(NativeBridge.memory()));
-            out.println(prefix+"paged [logicalReserve,baseGpuBytes,baseUploadPeak,totalUploadPeak,unclassified,current,held,loading,failed,viewportAllocated,viewportAllocationHigh,transientBytes,transientHigh,orderedRanges,orderedFrames,orderedAborts,uploadDeferrals,uploadViolations,denseSuffixDeferrals,denseLocalEditFrames] "+java.util.Arrays.toString(NativeBridge.pagedMetrics()));
+            out.println(prefix+"paged [logicalReserve,baseGpuBytes,baseUploadPeak,totalUploadPeak,unclassified,current,held,loading,failed,viewportAllocated,viewportAllocationHigh,transientBytes,transientHigh,orderedRanges,orderedFrames,orderedAborts,uploadDeferrals,uploadViolations,denseSuffixDeferrals,denseLocalEditFrames,baseUploadBytes,compactBatchFrames] "+java.util.Arrays.toString(NativeBridge.pagedMetrics()));
             // Explicit adb dump only: process PSS is a physical OS sample,
             // not a complete GPU-driver or allocation high-water measure.
             android.os.Debug.MemoryInfo physical=new android.os.Debug.MemoryInfo();

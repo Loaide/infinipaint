@@ -571,7 +571,7 @@ public final class DocumentDatabase implements Closeable {
         }
     }
     private final class SpanSource implements SpanPort.Source {
-        final String key;final SpanRoot root;final BooleanSupplier stop;final boolean validateNeighbors;
+        final String key;final SpanRoot root;final BooleanSupplier stop;final boolean validateNeighbors;boolean metadataWalkOnly;
         // Bounded linked-order read-ahead for canonical walks only. Short
         // single-chunk records carry bytes in the same pinned SQL query.
         private static final int WALK_ROWS=128,WALK_RAW_BYTES=128*36;
@@ -597,10 +597,10 @@ public final class DocumentDatabase implements Closeable {
                     "WHERE w.depth<"+(WALK_ROWS-1)+" AND s.next>0) "+
                     "SELECT s.id,s.prev,s.next,s.content_rev,s.geometry_rev,s.samples,length(s.header),"+
                     "substr(s.header,1,80),length(s.digest),substr(s.digest,1,32),"+
-                    "CASE WHEN length(c.data)=s.samples*36 AND length(c.data)<="+WALK_RAW_BYTES+
+                    (metadataWalkOnly?"NULL":"CASE WHEN length(c.data)=s.samples*36 AND length(c.data)<="+WALK_RAW_BYTES+
                     " AND NOT EXISTS(SELECT 1 FROM chunk extra WHERE extra.doc=s.doc AND extra.id=s.id AND extra.ordinal<>0) "+
-                    "THEN c.data ELSE NULL END FROM walk w CROSS JOIN stroke s ON s.doc=? AND s.id=w.id "+
-                    "LEFT JOIN chunk c ON c.doc=s.doc AND c.id=s.id AND c.ordinal=0 ORDER BY w.depth";
+                    "THEN c.data ELSE NULL END")+" FROM walk w CROSS JOIN stroke s ON s.doc=? AND s.id=w.id "+
+                    (metadataWalkOnly?"":"LEFT JOIN chunk c ON c.doc=s.doc AND c.id=s.id AND c.ordinal=0 ")+"ORDER BY w.depth";
             long pageBytes=0;spanWalkStats[0]++;
             try(Cursor c=db.rawQuery(sql,new String[]{Long.toString(next),key,key})) {
                 if(c.moveToFirst()) do {
@@ -648,10 +648,10 @@ public final class DocumentDatabase implements Closeable {
                     "substr(s.header,1,80),length(s.digest),substr(s.digest,1,32),"+
                     "(s.prev=0 OR EXISTS(SELECT 1 FROM stroke p WHERE p.doc=s.doc AND p.id=s.prev AND p.next=s.id)),"+
                     "(s.next=0 OR EXISTS(SELECT 1 FROM stroke n WHERE n.doc=s.doc AND n.id=s.next AND n.prev=s.id)),"+
-                    "CASE WHEN length(c.data)=s.samples*36 AND length(c.data)<="+WALK_RAW_BYTES+
+                    (metadataWalkOnly?"NULL":"CASE WHEN length(c.data)=s.samples*36 AND length(c.data)<="+WALK_RAW_BYTES+
                     " AND NOT EXISTS(SELECT 1 FROM chunk extra WHERE extra.doc=s.doc AND extra.id=s.id AND extra.ordinal<>0) "+
-                    "THEN c.data ELSE NULL END FROM stroke s LEFT JOIN chunk c ON c.doc=s.doc AND c.id=s.id AND c.ordinal=0 "+
-                    "WHERE s.doc=? AND s.id=?";
+                    "THEN c.data ELSE NULL END")+" FROM stroke s "+
+                    (metadataWalkOnly?"":"LEFT JOIN chunk c ON c.doc=s.doc AND c.id=s.id AND c.ordinal=0 ")+"WHERE s.doc=? AND s.id=?";
             spanPointStats[0]++;
             try(Cursor c=db.rawQuery(sql,new String[]{key,Long.toString(id)})) {
                 if(!c.moveToFirst()) {selected=0;if(!sequential)return null;throw new SQLiteException("Missing span source");}
@@ -744,6 +744,42 @@ public final class DocumentDatabase implements Closeable {
             try {SpanEdit edit=new SpanEdit(this,before);SpanPort.startEdit(token);return edit;}
             catch(RuntimeException|OutOfMemoryError failure){return null;}
         }
+        // Future renderer reads only needed vector packets. Neither method admits
+        // GPU work or claims completeness of a consumer-selected subset.
+        byte[] vectorPlan(double x0,double y0,double x1,double y1,int credit,BooleanSupplier cancelled) {
+            return vectorAccess(null,x0,y0,x1,y1,credit,cancelled);
+        }
+        byte[] vectorRead(byte[] plan,BooleanSupplier cancelled) {
+            return vectorAccess(Objects.requireNonNull(plan),0,0,0,0,0,cancelled);
+        }
+        private byte[] vectorAccess(byte[] plan,double x0,double y0,double x1,double y1,int credit,BooleanSupplier cancelled) {
+            checkThread();Objects.requireNonNull(cancelled);if(token==0)throw new IllegalStateException("Closed span review");
+            checkCancelled(cancelled);byte[] result;db.beginTransactionNonExclusive();
+            try {
+                SpanRoot current=spanRoot(doc.toString());
+                if(stale||!root.sameGeneration(current))throw new SQLiteException("Stale span generation");
+                SpanSource source=new SpanSource(doc.toString(),current,cancelled);
+                long hi=doc.getMostSignificantBits(),lo=doc.getLeastSignificantBits();
+                if(plan==null)source.metadataWalkOnly=true;
+                result=plan==null?SpanPort.vectorPlan(token,hi,lo,root.revision,x0,y0,x1,y1,credit,source):SpanPort.vectorRead(token,hi,lo,root.revision,plan,source);
+                checkCancelled(cancelled);db.setTransactionSuccessful();
+            } finally {db.endTransaction();}
+            checkCancelled(cancelled);return result;
+        }
+        void visitVectors(double x0,double y0,double x1,double y1,BooleanSupplier cancelled,SpanPort.VectorVisitor visitor){
+            checkThread();Objects.requireNonNull(cancelled);Objects.requireNonNull(visitor);
+            if(token==0)throw new IllegalStateException("Closed span review");checkCancelled(cancelled);
+            db.beginTransactionNonExclusive();
+            try{
+                SpanRoot current=spanRoot(doc.toString());
+                if(stale||!root.sameGeneration(current))throw new SQLiteException("Stale span generation");
+                SpanSource source=new SpanSource(doc.toString(),current,cancelled);source.metadataWalkOnly=true;
+                SpanPort.visitVectors(token,doc.getMostSignificantBits(),doc.getLeastSignificantBits(),root.revision,x0,y0,x1,y1,source,visitor);
+                checkCancelled(cancelled);db.setTransactionSuccessful();
+            }finally{db.endTransaction();}
+            checkCancelled(cancelled);
+        }
+        long vectorRevision(){checkThread();if(token==0||stale)throw new IllegalStateException("Inactive vector generation");return root.revision;}
         SpanBatch query(long scene,long camera,long context,double x0,double y0,double x1,double y1,
                         int groups,int packets,BooleanSupplier cancelled) {
             checkThread();Objects.requireNonNull(cancelled);
@@ -782,6 +818,26 @@ public final class DocumentDatabase implements Closeable {
         // complete wire bytes are tied to this pinned UUID/revision and the
         // exact quantized window (or authorized conservative prefetch) used by the v1 shader. Never stamp arbitrary
         // bytes returned by a different query/document with a new intent.
+        int stageDemand(ViewportCoordinator.Intent intent,long serial,BooleanSupplier cancelled,boolean prefetch) {
+            checkThread();if(!doc.equals(intent.doc())||root.revision!=intent.revision()||stale||token==0)
+                throw new IllegalStateException("Viewport source generation mismatch");
+            checkCancelled(cancelled);
+            try {
+                int result;
+                db.beginTransactionNonExclusive();
+                try {
+                    SpanRoot current=spanRoot(doc.toString());
+                    if(stale||!root.sameGeneration(current))throw new SQLiteException("Stale span generation");
+                    result=SpanPort.prepareDemandStage(token,serial,doc.getMostSignificantBits(),doc.getLeastSignificantBits(),
+                            root.revision,intent.scene(),intent.camera(),intent.context(),prefetch,
+                            new SpanSource(doc.toString(),current,cancelled));
+                    checkCancelled(cancelled);db.setTransactionSuccessful();
+                } finally {db.endTransaction();}
+                checkCancelled(cancelled);
+                return result==SpanPort.READY?SpanPort.finishStage(token,serial):result;
+            } finally {SpanPort.discardStage(token,serial);}
+        }
+        // Explicit legacy expanded-credit route for direct diagnostic tests.
         int stageViewport(ViewportCoordinator.Intent intent,long serial,BooleanSupplier cancelled,boolean prefetch) {
             checkThread();if(!doc.equals(intent.doc())||root.revision!=intent.revision()||stale||token==0)
                 throw new IllegalStateException("Viewport source generation mismatch");
@@ -858,6 +914,12 @@ public final class DocumentDatabase implements Closeable {
      * app-private derived directory, not the authoritative catalog path.
      * Never call while the production resident sidecar is in use. */
     SpanReview prepareSpanReview(File directory,UUID doc,BooleanSupplier cancelled) {
+        return prepareSpanReview(directory,doc,cancelled,false);
+    }
+    SpanReview prepareSpanReopen(File directory,UUID doc,BooleanSupplier cancelled) {
+        return prepareSpanReview(directory,doc,cancelled,true);
+    }
+    private SpanReview prepareSpanReview(File directory,UUID doc,BooleanSupplier cancelled,boolean deferredRaw) {
         checkThread();Objects.requireNonNull(directory);Objects.requireNonNull(doc);Objects.requireNonNull(cancelled);
         if(activeSpanReview!=null) throw new IllegalStateException("Existing span review lease");
         if(!directory.isDirectory()) throw new IllegalArgumentException("Missing private derived directory");
@@ -869,8 +931,9 @@ public final class DocumentDatabase implements Closeable {
                 try(Cursor c=db.rawQuery("SELECT count(*) FROM stroke WHERE doc=?",new String[]{key})) {
                     if(!c.moveToFirst()||c.getLong(0)!=root.count) throw new SQLiteException("Unlinked span records");
                 }
-                token=SpanPort.prepare(directory.getAbsolutePath(),doc.getMostSignificantBits(),doc.getLeastSignificantBits(),root.revision,
-                        root.ceiling,root.head,root.tail,root.count,new SpanSource(key,root,cancelled));
+                SpanSource source=new SpanSource(key,root,cancelled);source.metadataWalkOnly=deferredRaw;
+                token=deferredRaw?SpanPort.prepareReopen(directory.getAbsolutePath(),doc.getMostSignificantBits(),doc.getLeastSignificantBits(),root.revision,root.ceiling,root.head,root.tail,root.count,source):
+                        SpanPort.prepare(directory.getAbsolutePath(),doc.getMostSignificantBits(),doc.getLeastSignificantBits(),root.revision,root.ceiling,root.head,root.tail,root.count,source);
                 if(token==0) throw new IllegalStateException("No span generation");
                 checkCancelled(cancelled);db.setTransactionSuccessful();
             } finally {db.endTransaction();}

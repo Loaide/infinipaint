@@ -8,7 +8,7 @@ inline constexpr size_t bytes=192;
 using Wire=std::array<uint8_t,bytes>;
 static_assert(std::endian::native==std::endian::little);
 inline Wire encode(const GenerationState& s){
-    if(!s.valid(diskLimit))throw Failure::Invalid;
+    if(!s.valid(maxIndexBytes))throw Failure::Invalid;
     Wire out{};size_t pos=0;
     auto integer=[&](uint64_t v,size_t n){for(size_t i=0;i<n;++i){out[pos++]=uint8_t(v);v>>=8;}};
     auto data=[&](const auto& a){std::copy(a.begin(),a.end(),out.begin()+pos);pos+=a.size();};
@@ -25,7 +25,7 @@ inline GenerationState decode(std::span<const uint8_t> in){
     if(integer(4)!=magic||integer(4)!=version)throw Failure::Invalid;
     GenerationState s{};data(s.identity.document);s.identity.revision=std::bit_cast<int64_t>(integer(8));data(s.identity.source);s.identity.recipe=uint32_t(integer(4));
     s.pages=integer(8);s.freeHead=integer(8);s.spatialRoot=integer(8);s.sequenceRoot=integer(8);s.locatorRoot=integer(8);s.count=integer(8);s.tail=std::bit_cast<Key>(integer(8));s.sequencePages=integer(8);s.locatorPages=integer(8);s.freePages=integer(8);s.spanGroups=integer(8);s.indexKind=uint32_t(integer(4));
-    if(pos!=bytes-32||!s.valid(diskLimit))throw Failure::Invalid;
+    if(pos!=bytes-32||!s.valid(maxIndexBytes))throw Failure::Invalid;
     return s;
 }
 }

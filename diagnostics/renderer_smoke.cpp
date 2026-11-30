@@ -130,10 +130,15 @@ GLint glGetUniformLocation(GLuint,const GLchar* name) {
 }
 void glUseProgram(GLuint) {}
 void glUniform4f(GLint,GLfloat,GLfloat,GLfloat,GLfloat) {}
+void glUniform4fv(GLint,GLsizei,const GLfloat*) {}
 void glUniform2f(GLint loc,GLfloat x,GLfloat y) {if(loc==1){uniformPanX=x;uniformPanY=y;}}
 void glUniform1f(GLint loc,GLfloat z) {if(loc==2)uniformZoom=z;}
 void glVertexAttribPointer(GLuint,GLint,GLenum,GLboolean,GLsizei s,const void*) {stride=s;}
 void glEnableVertexAttribArray(GLuint) {}
+void glDisableVertexAttribArray(GLuint) {}
+// This harness exercises the legacy mesh path. Indexed batches have a real
+// EGL oracle; accidental dispatch here must not masquerade as a tested draw.
+void glDrawElements(GLenum,GLsizei,GLenum,const void*) {std::abort();}
 static unsigned resolves=0;
 void glDrawArrays(GLenum,GLint,GLsizei n) {
     if(parkedDraw) {auto once=std::exchange(parkedDraw,{});once();}

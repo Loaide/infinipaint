@@ -12,9 +12,17 @@ using document::ReplaySpan;using document::SpanBounds;using document::Digest;
 using spatial::Failure;using spatial::Clock;using spatial::elapsed;using spatial::peak;
 constexpr size_t pageBytes=16384,capacity=64,packetBytes=172,descriptorBytes=64,headerBytes=80;
 constexpr size_t scratchCeiling=256u<<10;
-constexpr uint64_t diskCeiling=64ull<<20;
+constexpr uint64_t diskCeiling=64ull<<20; // legacy cache default, not a per-record wire limit
 constexpr uint32_t magic=0x32535049,format=1;
 constexpr uint32_t maxSpans=1000001,maxVertices=maxSpans*6*98;
+// One manifest, packed leaf pages and all levels of the 64-way hierarchy.
+constexpr uint64_t spanFilePages(uint64_t spans) noexcept {
+    uint64_t pages=1;
+    while(spans){spans=(spans-1)/capacity+1;pages+=spans;if(spans==1)break;}
+    return pages;
+}
+constexpr uint64_t maxSpanFileBytes=spanFilePages(maxSpans)*pageBytes;
+constexpr uint64_t pagedCacheBudget=2*maxSpanFileBytes; // one worst-case record plus another record's worth of retention
 static_assert(headerBytes+capacity*packetBytes<pageBytes);
 struct Key {
     document::Uuid doc{};document::Id id=0;document::Revision geometry=0;
@@ -82,7 +90,7 @@ struct Manifest {Key key{};document::Revision durable=0;document::wire::Header c
 // Header page: checksum, identity, canonical wire header, root descriptor.
 inline Page manifestPage(const Manifest& m){Page p{};Writer w{p.data()};for(auto v:{magic,format,0u,0u})w.put(v);w.put(m.key.doc);w.put(m.key.id);w.put(m.key.geometry);w.put(m.key.digest);w.put(m.key.mesh);w.put(m.durable);w.put(m.canonical);w.put(m.samples);w.put(m.pages);putDesc(w.p,m.root);seal(p);return p;}
 inline Manifest readManifest(const Page& p){checked(p,0);Reader r{p.data()+16};Manifest m{};m.key.doc=r.bytes<16>();m.key.id=r.get<int64_t>();m.key.geometry=r.get<int64_t>();m.key.digest=r.bytes<32>();m.key.mesh=r.bytes<32>();m.durable=r.get<int64_t>();m.canonical=r.bytes<80>();m.samples=r.get<uint32_t>();m.pages=r.get<uint32_t>();m.root=getDesc(r.p);
-    document::Brush b;double dx,dy;demand(m.key.id>0&&m.key.geometry>0&&(m.durable==0||m.durable>=m.key.geometry)&&m.samples&&m.samples<=1000000&&m.pages>=2&&m.pages<=diskCeiling/pageBytes&&m.root.page==m.pages-1&&m.root.first==0&&m.root.vertex==0&&m.root.count<=m.samples+1&&document::wire::readHeader(m.canonical,b,dx,dy));return m;}
+    document::Brush b;double dx,dy;demand(m.key.id>0&&m.key.geometry>0&&(m.durable==0||m.durable>=m.key.geometry)&&m.samples&&m.samples<=1000000&&m.pages>=2&&m.pages<=spanFilePages(uint64_t(m.samples)+1)&&m.root.page==m.pages-1&&m.root.first==0&&m.root.vertex==0&&m.root.count<=m.samples+1&&document::wire::readHeader(m.canonical,b,dx,dy));return m;}
 // Every page is verified against its parent's descriptor, not just a free-
 // standing checksum. Metadata and payload must describe one contiguous cut.
 inline Desc pageDesc(const Page& p,uint32_t page){const auto kind=Reader{p.data()+8}.get<uint32_t>();demand(kind==1||kind==2);const auto c=checked(p,kind);auto d=getDesc(p.data()+16);demand(d.page==page&&d.checksum==0&&((kind==1)==(d.level==0)));d.checksum=c;return d;}

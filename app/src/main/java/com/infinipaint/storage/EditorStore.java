@@ -115,14 +115,22 @@ public final class EditorStore {
             if(listener!=null)listener.changed();
         });}
     }
-    private void requestViewport(){
-        main.removeCallbacks(cameraTask);cameraDeferred=false;
+    private void requestViewport(){requestViewport(false);}
+    private void requestViewport(boolean moving){
+        if(!moving){main.removeCallbacks(cameraTask);cameraDeferred=false;}
         if(viewport==null||opening||active==null||scene<=0||contextGeneration<=0||surfaceWidth<=0||surfaceHeight<=0)return;
         long revision=durable;
         if(requestedRevision==revision&&requestedScene==scene&&requestedContext==contextGeneration&&requestedX==x&&requestedY==y&&requestedZoom==zoom&&requestedWidth==surfaceWidth&&requestedHeight==surfaceHeight)return;
         try{
-            if(!NativeBridge.deferDenseSuffix(revision,scene,contextGeneration,x,y,zoom,surfaceWidth,surfaceHeight))
-                viewport.request(new ViewportCoordinator.Intent(active,revision,scene,++cameraSerial,contextGeneration,x,y,zoom,surfaceWidth,surfaceHeight));
+            boolean defer=moving&&(cameraDeferred||viewport.orderedWork()||NativeBridge.pagedDenseNavigation());
+            if((moving||!NativeBridge.deferDenseSuffix(revision,scene,contextGeneration,x,y,zoom,surfaceWidth,surfaceHeight))&&
+                    !viewport.request(new ViewportCoordinator.Intent(active,revision,scene,++cameraSerial,contextGeneration,x,y,zoom,surfaceWidth,surfaceHeight),!defer)){
+                if(!cameraDeferred){cameraDeferred=true;requestedRevision=-1;viewport.cancel();}
+                ++deferredCameraMoves;main.removeCallbacks(cameraTask);
+                if(!main.postDelayed(cameraTask,48))navigationFinished();
+                return;
+            }
+            if(cameraDeferred){main.removeCallbacks(cameraTask);cameraDeferred=false;}
             requestedRevision=revision;requestedScene=scene;requestedContext=contextGeneration;requestedX=x;requestedY=y;requestedZoom=zoom;requestedWidth=surfaceWidth;requestedHeight=surfaceHeight;
         }catch(RuntimeException failure){requestedRevision=-1;show("Viewport request failed: "+failure.getMessage());}
     }
@@ -134,6 +142,7 @@ public final class EditorStore {
         String label=message.equals("Saved") && visible!=stored?"Saving":message;
         return label+(active==null?"":" | "+active.toString().substring(0,8)+" "+stored+"/"+visible)
                 +(viewport==null?"":frameStatus==1?" | Paged current":frameStatus==2?" | Held frame":frameStatus==4?" | Frame failed":" | Loading geometry")
+                +(viewport!=null&&active!=null?" | Raw data checked on demand":"")
                 +(openFailure==null?"":" | Last open failed: "+openFailure);
     }
     private void show(String msg) {message=msg;if(listener!=null) listener.changed();}
@@ -304,11 +313,7 @@ public final class EditorStore {
     public void camera(double px,double py,double z) {
         if(!acceptsNavigation() || (x==px && y==py && zoom==z)) return;
         x=px;y=py;zoom=z;
-        if(viewport!=null&&(cameraDeferred||viewport.orderedWork()||NativeBridge.pagedDenseNavigation())){
-            if(!cameraDeferred){cameraDeferred=true;requestedRevision=-1;viewport.cancel();}
-            ++deferredCameraMoves;main.removeCallbacks(cameraTask);
-            if(!main.postDelayed(cameraTask,48))navigationFinished();
-        }else requestViewport();
+        requestViewport(true);
         if(!navDirty) {navDirty=true;main.postDelayed(viewTask,750);}
     }
     private final Runnable viewTask=this::flushView;

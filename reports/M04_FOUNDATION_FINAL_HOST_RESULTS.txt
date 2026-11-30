@@ -1,0 +1,92 @@
+M04 foundation final host evidence. No Android SDK/NDK compile or hardware/Vulkan execution. Reference regression ran before the last Java-only aborted-cache cleanup and covered-cancellation refinement; C++ source unchanged and final SQLite/large/vector tests cover the last refinement. Initial test compile found misleading indentation in a host-only witness; fixed before successful reruns.
+
+=== bash diagnostics/run_m04_span_sqlite_host.sh | exit 0 ===
+PASS bounded linked read-ahead: 257 shuffled IDs, page boundaries, inline and long chunk fallback, warm parity, cancellation, extra/missing chunk, wrong digest and broken link rejected before derived mutation
+PASS bounded point read: inline 1/128 samples, strict 129 fallback, extra/missing chunk, corrupt digest and broken neighbor rejected after activation; exact recovery
+PASS vector source port: 400 looped pressure strokes, 51200 samples, 800 groups, 51200 packets, 51600 chords (11145600 expanded bytes), bounded selected transfers, no raw reads in plan, exact oracle, foreign UUID/stale revision/digest/cancel/credit rejection
+PASS bounded transactional scene: reused=1040 loaded=800; streamed 8934400 bytes with 1039520-byte peak cache, evictions=1510; exact order/eviction, retained backend reference, late abort rollback, cancellation and resource-loss invalidation
+PASS metadata-only reopen and paginated vector stream: 3 pages 800 groups 51200 packets, zero raw replay on open
+PASS deferred source corruption refused on selected read; strict verification preserved
+PASS actual DocumentDatabase + host SQLite: rollback, reservation, append, idempotent retry, multi-row remove/replace, geometry identity restore, durable reopen, Clear stale/rebuild, 64 randomized exact edit comparisons, >256-group edit overflow + canonical recovery, selected document preserved
+PASS native wire lease: pre-commit privacy, read transaction failure, supersession at transaction end, zero retained wire, exact retry
+PASS ordered native range lease: 2 pages, 1926 vertices, pinned per-page transaction, GL credit, terminal-only commit, late read fault, cancel and restart
+PASS viewport coordinator: query provenance and collapsed window rejection, 10000 coalesced intents, one pending callback, GL credit backpressure, stale claim, empty view, context supersession, cancel, UUID/revision rejection, canonical edit, rejected post recovery; worker reads=9 failures=4 wakeups=6
+PASS production warm camera: full margin, no redundant demand or wake, obsolete claim rejected, revision and context pinned
+PASS cold camera: one build during movement, no upload polling, newest-only follow-up after failed install
+PASS storage-backed eraser: 68 independent whole-record oracle gestures, 41 hits / 27 misses / 292 selected stroke removals, topmost overlap, long span, translated pressure, exact undo and canonical bytes, late cancel, invalid input, bounded work rejection and recovery
+PASS 9,001-candidate multi-page eraser, exact two selected records and durable undo
+PASS 4,200 selected strokes in one atomic erase and durable exact undo
+PASS paged native owner + actual Java canonical writer + host SQLite: pending append/undo/redo, ordered saves, grouped remove/undo/redo, late input callback fault, burned ID, Clear/undo, exact canonical bytes and durable reopen
+
+=== bash diagnostics/run_m04_span_sqlite_host.sh large-vector | exit 0 ===
+PASS large handwriting actual vector payload=96044800 B groups=8600 packets=550400 cachePeak=4193120 B evictions=8241 elapsed=6802 ms (host)
+PASS 4300 realistic synthetic strokes, 550400 raw samples, 8600 ordered groups across 8192-row boundary, strict build=1585 ms metadata reopen=30 ms (host)
+
+=== IP_STAGE_B_MODES=1 bash diagnostics/run_m04_stage_a_host.sh vector-foundation | exit 0 ===
+PASS actual SQLite source receipt + native vector-only capture + unified base/live lease: 128 samples, zero legacy mesh capacities, one reader, stale proofs rejected, SQL ack not retirement, Clear/undo/switch/resource loss; host simulated presentation acknowledgement only
+
+=== bash diagnostics/run_m04_stage_a_host.sh vector-foundation-regression | exit 0 ===
+PASS actual SQLite source receipt + native vector-only capture + unified base/live lease: 128 samples, zero legacy mesh capacities, one reader, stale proofs rejected, SQL ack not retirement, Clear/undo/switch/resource loss; host simulated presentation acknowledgement only
+verified Stage A coverage path: max_blend=1
+PASS backend-independent native live curve prefix and canonical pending handoff, parked reader survives append/cancel/commit
+verified Stage A coverage path: max_blend=1
+PASS real production JNI pen -> paged owner -> SQLite -> coordinator -> GL: pending append parity, nonblocking pen during pinned read, live/cancel, undo/redo/Clear/eraser, coverage hold, failed switch, context recreation, 32-slot admission/backpressure and recovery, exact reopen
+verified Stage A coverage path: max_blend=1
+IP_DOC_OPEN: 1 accepted selected active=null
+IP_DOC_OPEN: 1 catalog
+IP_DOC_OPEN: 1 flush previous document
+IP_DOC_OPEN: 1 resolve selected
+IP_DOC_OPEN: 1 view target=2c3ab179-ece2-45f8-96a2-6a2ba6379a84
+IP_DOC_OPEN: 1 activate target=2c3ab179-ece2-45f8-96a2-6a2ba6379a84
+IP_DOC_OPEN: 1 worker completed target=2c3ab179-ece2-45f8-96a2-6a2ba6379a84 same=false
+IP_DOC_OPEN: 1 activated 2c3ab179-ece2-45f8-96a2-6a2ba6379a84
+IP_DOC_OPEN: 2 accepted create active=2c3ab179-ece2-45f8-96a2-6a2ba6379a84
+IP_DOC_OPEN: 2 catalog
+IP_DOC_OPEN: 2 flush previous document
+IP_DOC_OPEN: 2 resolve create
+IP_DOC_OPEN: 2 view target=ab29cb5c-2a31-452c-aef8-de9cd1c7d24a
+IP_DOC_OPEN: 2 activate target=ab29cb5c-2a31-452c-aef8-de9cd1c7d24a
+IP_DOC_OPEN: 2 worker completed target=ab29cb5c-2a31-452c-aef8-de9cd1c7d24a same=false
+IP_DOC_OPEN: 2 activated ab29cb5c-2a31-452c-aef8-de9cd1c7d24a
+IP_DOC_OPEN: 3 accepted next active=ab29cb5c-2a31-452c-aef8-de9cd1c7d24a
+IP_DOC_OPEN: 3 catalog
+IP_DOC_OPEN: 3 flush previous document
+IP_DOC_OPEN: 3 resolve next
+IP_DOC_OPEN: 3 view target=2c3ab179-ece2-45f8-96a2-6a2ba6379a84
+IP_DOC_OPEN: 3 activate target=2c3ab179-ece2-45f8-96a2-6a2ba6379a84
+IP_DOC_OPEN: 3 worker completed target=2c3ab179-ece2-45f8-96a2-6a2ba6379a84 same=false
+IP_DOC_OPEN: 3 activated 2c3ab179-ece2-45f8-96a2-6a2ba6379a84
+PASS actual EditorStore scheduling: paged activation, background SQLite saves, undo/redo, camera, document switching, no idle redraw callbacks; frames=20
+PASS actual SQLite source receipt + native vector-only capture + unified base/live lease: 128 samples, zero legacy mesh capacities, one reader, stale proofs rejected, SQL ack not retirement, Clear/undo/switch/resource loss; host simulated presentation acknowledgement only
+Warning: extension 'GL_EXT_blend_minmax' cannot be disabled
+verified Stage A coverage path: max_blend=0
+PASS backend-independent native live curve prefix and canonical pending handoff, parked reader survives append/cancel/commit
+verified Stage A coverage path: max_blend=0
+PASS real production JNI pen -> paged owner -> SQLite -> coordinator -> GL: pending append parity, nonblocking pen during pinned read, live/cancel, undo/redo/Clear/eraser, coverage hold, failed switch, context recreation, 32-slot admission/backpressure and recovery, exact reopen
+Warning: extension 'GL_EXT_blend_minmax' cannot be disabled
+verified Stage A coverage path: max_blend=0
+IP_DOC_OPEN: 1 accepted selected active=null
+IP_DOC_OPEN: 1 catalog
+IP_DOC_OPEN: 1 flush previous document
+IP_DOC_OPEN: 1 resolve selected
+IP_DOC_OPEN: 1 view target=1e367cdc-ecb2-4e02-a7f7-517ddd39f6ff
+IP_DOC_OPEN: 1 activate target=1e367cdc-ecb2-4e02-a7f7-517ddd39f6ff
+IP_DOC_OPEN: 1 worker completed target=1e367cdc-ecb2-4e02-a7f7-517ddd39f6ff same=false
+IP_DOC_OPEN: 1 activated 1e367cdc-ecb2-4e02-a7f7-517ddd39f6ff
+IP_DOC_OPEN: 2 accepted create active=1e367cdc-ecb2-4e02-a7f7-517ddd39f6ff
+IP_DOC_OPEN: 2 catalog
+IP_DOC_OPEN: 2 flush previous document
+IP_DOC_OPEN: 2 resolve create
+IP_DOC_OPEN: 2 view target=86a25718-e852-426b-8c5b-82411b61f340
+IP_DOC_OPEN: 2 activate target=86a25718-e852-426b-8c5b-82411b61f340
+IP_DOC_OPEN: 2 worker completed target=86a25718-e852-426b-8c5b-82411b61f340 same=false
+IP_DOC_OPEN: 2 activated 86a25718-e852-426b-8c5b-82411b61f340
+IP_DOC_OPEN: 3 accepted next active=86a25718-e852-426b-8c5b-82411b61f340
+IP_DOC_OPEN: 3 catalog
+IP_DOC_OPEN: 3 flush previous document
+IP_DOC_OPEN: 3 resolve next
+IP_DOC_OPEN: 3 view target=1e367cdc-ecb2-4e02-a7f7-517ddd39f6ff
+IP_DOC_OPEN: 3 activate target=1e367cdc-ecb2-4e02-a7f7-517ddd39f6ff
+IP_DOC_OPEN: 3 worker completed target=1e367cdc-ecb2-4e02-a7f7-517ddd39f6ff same=false
+IP_DOC_OPEN: 3 activated 1e367cdc-ecb2-4e02-a7f7-517ddd39f6ff
+PASS actual EditorStore scheduling: paged activation, background SQLite saves, undo/redo, camera, document switching, no idle redraw callbacks; frames=20
